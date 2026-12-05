@@ -1,0 +1,30 @@
+# Entornos
+.venv/
+libs/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Salidas regenerables (run_all.py las reconstruye)
+results/*
+!results/.gitkeep
+
+# Datos y modelos pesados
+*.npz
+*.h5
+*.hdf5
+*.pt
+*.pth
+data/
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
