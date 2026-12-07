@@ -13,16 +13,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import matplotlib
+import matplotlib.pyplot as plt  # backend: lo fija quien importa (Agg en run_all.py)
+import numpy as np
 
-matplotlib.use("Agg")  # backend sin ventana: reproducible en run_all.py
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-
-from src.evaluation.solver_verification import TORO_PROBLEMS  # noqa: E402
-from src.solvers.exact_riemann import exact_riemann_solution  # noqa: E402
-from src.solvers.muscl_hllc import solve  # noqa: E402
-from src.state import (  # noqa: E402
+from src.evaluation.solver_verification import TORO_PROBLEMS
+from src.solvers.exact_riemann import exact_riemann_solution
+from src.solvers.muscl_hllc import solve
+from src.state import (
     GasParams,
     Grid,
     SolverConfig,

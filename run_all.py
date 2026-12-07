@@ -21,8 +21,11 @@ from collections.abc import Callable
 import json
 from pathlib import Path
 
-from src.evaluation.figures import make_e1_figures
-from src.evaluation.solver_verification import run_e1
+import matplotlib
+
+matplotlib.use("Agg")  # sin ventana: reproducible en terminal/servidor; antes de pyplot
+from src.evaluation.figures import make_e1_figures  # noqa: E402
+from src.evaluation.solver_verification import run_e1  # noqa: E402
 
 ROOT: Path = Path(__file__).resolve().parent
 RESULTS_DIR: Path = ROOT / "results"

@@ -187,3 +187,8 @@ verificaciones y errores detectados.
   - Se añadió una explicación de que la estimación PVRS da `S_R = 2.33` frente a 1.75 del choque exacto: es una cota superior, como necesita HLLC, no un error.
   - Resultados del notebook: `p*` y `u*` coinciden con Toro con 5 cifras; deriva conservativa máxima de 2.2e-16 con choques formados; ninguna celda con error.
   - `pytest`: 107 passed.
+
+### [2026-12-08] - Fase 1.6b: backend de matplotlib fijado solo en `run_all.py`
+- **Prompt / Objetivo:** Arreglo de raíz del Error 8: que importar `src/evaluation/figures.py` no cambie el backend de matplotlib (rompía las figuras inline de los notebooks).
+- **Cambios producidos:** se elimina `matplotlib.use("Agg")` de `src/evaluation/figures.py` y se pasa a `run_all.py`, antes de importar las figuras.
+- **Verificación / Errores detectados:** `pytest`: 107 passed. `python run_all.py` regenera PDF idénticos byte a byte (Git no detecta cambios). Tras `import src.evaluation.figures` el backend sigue siendo el de partida (`tkagg`).
