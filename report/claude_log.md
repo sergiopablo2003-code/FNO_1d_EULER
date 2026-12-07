@@ -119,3 +119,14 @@ verificaciones y errores detectados.
     - (c) minmod cambiado por maxmod → 4;
     - (d) flujo `F*_R` suprimido → 9.
   - Criterio de cierre de los solvers (Fase 1, tareas 1–2) cumplido; queda pendiente E1.
+
+### [2026-12-07] - Fase 1.3a: métricas del experimento E1 (verificación del solver)
+- **Prompt / Objetivo:** Calcular los errores L1 y los órdenes de convergencia de MUSCL-HLLC frente a soluciones exactas (tests 1–5 de Toro y onda de entropía suave) y escribir `results/E1_solver_verification/metrics.json`. Decisión 8 del investigador: la referencia de Toro son **medias de celda exactas** (32 subpuntos por celda, promedio en conservativas y conversión a primitivas), no valores puntuales.
+- **Cambios producidos:**
+  - `src/evaluation/solver_verification.py`: `TORO_PROBLEMS` (tiempos de la tabla 4.1; `x0 = 0.5` en los tests 1–3 y `0.4` en los tests 4–5, elegidos calculando con el solver exacto el rango de velocidades de onda para que ninguna onda llegue al contorno), `l1_errors`, `observed_orders`, `exact_cell_averages`, `toro_errors`, `smooth_convergence` y `run_e1`.
+  - `results/E1_solver_verification/metrics.json` (determinista, versionado).
+- **Verificación / Errores detectados:** `run_e1` se ejecuta en 12.8 s con `-W error`, sin avisos.
+  - Toro, `L1(rho)` con N=100→1600: test 1, 5.2e-3→6.2e-4; test 2, 5.3e-3→1.2e-3; test 3, 1.2e-1→1.7e-2; test 4, 1.2e-1→1.7e-2; test 5, 4.0e-1→6.8e-2.
+  - Órdenes observados en `rho`: entre 0.44 y 0.89. Es lo esperado con un limitador TVD: orden ~1 en los choques y ~2/3 en los contactos, que se esparcen. El test 2, casi en vacío, da ~0.55.
+  - Onda suave, `L1(rho)` con N=32→1024: 8.4e-3→1.4e-5, con órdenes 1.76, 1.83, 1.86, 1.90 y 1.93, que tienden a 2.
+  - Las verificaciones de la lógica de E1 (tests) se escribirán en la sub-tarea 1.5.
