@@ -130,3 +130,14 @@ verificaciones y errores detectados.
   - Órdenes observados en `rho`: entre 0.44 y 0.89. Es lo esperado con un limitador TVD: orden ~1 en los choques y ~2/3 en los contactos, que se esparcen. El test 2, casi en vacío, da ~0.55.
   - Onda suave, `L1(rho)` con N=32→1024: 8.4e-3→1.4e-5, con órdenes 1.76, 1.83, 1.86, 1.90 y 1.93, que tienden a 2.
   - Las verificaciones de la lógica de E1 (tests) se escribirán en la sub-tarea 1.5.
+
+### [2026-12-08] - Fase 1.3b: figuras de E1
+- **Prompt / Objetivo:** Crear el módulo común de figuras del informe y generar las figuras de E1 en `results/figures/` (PDF vectorial, versionadas).
+- **Cambios producidos:**
+  - `src/evaluation/figures.py`: `apply_style` (estilo común, paleta categórica fija con marcador distinto por serie, tinta neutra, rejilla tenue), `plot_toro_profiles` (`rho, u, p`, exacta frente a MUSCL-HLLC), `plot_e1_convergence` (log-log del error L1 en `rho`, con rectas de orden 1 y 2) y `make_e1_figures`.
+  - `results/figures/e1_sod_profiles.pdf`, `e1_test3_profiles.pdf` y `e1_convergence.pdf`.
+- **Verificación / Errores detectados:**
+  - Se revisaron visualmente las figuras (PNG de revisión fuera del repositorio). **Defecto de composición:** con `legend(loc="best")` la leyenda tapaba el contacto en Sod y el pico de densidad en el test 3, y se salía del panel. Resolución: leyenda común en una banda sobre los paneles (`fig.legend` + `tight_layout(rect=...)`).
+  - El validador de paleta de la guía de visualización no pudo ejecutarse porque Node.js no está instalado. Se usó la paleta de referencia documentada como validada para pares adyacentes (gráficas de líneas). Los avisos de contraste de los colores claros se compensan con marcador distinto por serie y leyenda, y los valores numéricos están en `metrics.json`.
+  - Las figuras muestran el comportamiento físico esperado: el contacto de Sod se resuelve en ~4–5 celdas y el choque en ~2. En el test 3, la capa de densidad (`rho≈6`, anchura ~0.02) no se alcanza con N=200 por la difusión numérica, lo que explica su mayor error L1.
+  - `pytest`: 87 passed.
