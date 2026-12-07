@@ -28,3 +28,12 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+# LaTeX (auxiliares de compilación; el PDF de report/ sí se versiona)
+*.aux
+*.log
+*.toc
+*.out
+*.synctex.gz
+*.fls
+*.fdb_latexmk

@@ -192,3 +192,22 @@ verificaciones y errores detectados.
 - **Prompt / Objetivo:** Arreglo de raíz del Error 8: que importar `src/evaluation/figures.py` no cambie el backend de matplotlib (rompía las figuras inline de los notebooks).
 - **Cambios producidos:** se elimina `matplotlib.use("Agg")` de `src/evaluation/figures.py` y se pasa a `run_all.py`, antes de importar las figuras.
 - **Verificación / Errores detectados:** `pytest`: 107 passed. `python run_all.py` regenera PDF idénticos byte a byte (Git no detecta cambios). Tras `import src.evaluation.figures` el backend sigue siendo el de partida (`tkagg`).
+
+### [2026-12-08] - Fase 1.7a: plantilla del informe, introducción y ecuaciones de Euler
+- **Prompt / Objetivo:** Crear `report/informe.tex` con portada (UPM, Máster en Ciencia y Tecnología Nuclear, Métodos Numéricos Avanzados, Sergio Pablo Acuña), índice navegable, introducción y sección del modelo físico, más el esqueleto del resto. Título aprobado por el investigador: *"Operadores Neuronales de Fourier para las ecuaciones de Euler 1D: aprendizaje de soluciones con choques"*.
+- **Cambios producidos:**
+  - `report/informe.tex`:
+    - Preámbulo: `babel` en español, `hyperref`, `booktabs`, `siunitx`; las figuras se leen de `results/figures/`.
+    - Portada; índice con numeración romana; el cuerpo empieza en la página arábiga 1 para que el límite de 10 páginas se lea directamente.
+    - §1 Introducción (motivación nuclear, operadores neuronales, FNO, dificultades con choques, objetivo y tabla de experimentos E1–E7, tomada del enunciado).
+    - §2 Ecuaciones de Euler 1D (forma conservativa y cierre, adimensionalización, hiperbolicidad y familias de ondas, soluciones débiles y Rankine-Hugoniot, problema de Riemann, dominio periódico y `ε_cons`).
+    - §3, E1–E7 y conclusiones como esqueleto; Apéndice A (FNO) como esqueleto; bibliografía con `thebibliography` (Toro, Sod, Li et al., Kovachki et al.).
+  - `report/informe.pdf` (7 páginas, versionado).
+  - `.gitignore`: auxiliares de LaTeX.
+- **Verificación / Errores detectados:**
+  - Compila con `pdflatex` (MiKTeX) en dos pasadas, sin referencias sin resolver. Se revisaron visualmente las páginas renderizadas.
+  - Detectado en el log: la tabla de experimentos se salía 30.8 pt del margen (`Overfull \hbox`); se redujo la columna de 6.2 a 5.0 cm y quedaron 0 avisos.
+  - **Error 9 (PDF de LaTeX no reproducible, análogo al Error 6):** dos compilaciones del mismo `.tex` daban PDF con distinto MD5, porque pdfTeX incrusta la fecha y un ID aleatorio. Resolución: `\pdfinfoomitdate=1`, `\pdftrailerid{}` y `\pdfsuppressptexinfo=-1`. Verificado: MD5 idéntico entre compilaciones. Un primer intento con `sed` no llegó a aplicarse; se detectó porque el PDF seguía cambiando y se rehízo con el editor.
+  - **Notas para fases posteriores:**
+    - §1–2 ocupan ≈ 2.2 páginas frente a las ≈ 1.5 previstas; habrá que condensarlas en la Fase 5 si E2–E7 lo requieren.
+    - La definición de `ε_cons` del enunciado (ec. 5 del informe) divide por `|∫q(x,0)|`, que puede ser ≈ 0 para `q = rho u` con datos periódicos (Errores 4–5). Hay que decidir la normalización antes de la Fase 4.

@@ -1,0 +1,274 @@
+\documentclass[11pt,a4paper]{article}
+% PDF reproducible: sin fecha ni ID aleatorio (evita diffs espurios en Git)
+\pdfinfoomitdate=1
+\pdftrailerid{}
+\pdfsuppressptexinfo=-1
+
+% ---------------------------------------------------------------- Paquetes
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[spanish,es-tabla,es-noshorthands]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{siunitx}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../results/figures/}}
+\sisetup{output-decimal-marker={,}}
+\newcommand{\pendiente}[1]{\textit{[Sección pendiente: #1.]}}
+
+\hypersetup{
+  pdftitle={Operadores Neuronales de Fourier para las ecuaciones de Euler 1D},
+  pdfauthor={Sergio Pablo Acuña},
+}
+
+\begin{document}
+
+% ---------------------------------------------------------------- Portada
+\begin{titlepage}
+  \centering
+  {\large Universidad Politécnica de Madrid\par}
+  \vspace{0.4cm}
+  {\large Máster en Ciencia y Tecnología Nuclear\par}
+  \vspace{0.2cm}
+  {\normalsize Métodos Numéricos Avanzados\par}
+  \vfill
+  {\LARGE\bfseries Operadores Neuronales de Fourier para las ecuaciones de Euler 1D:\\[0.3cm]
+   aprendizaje de soluciones con choques\par}
+  \vspace{1cm}
+  {\large Tarea 14b\par}
+  \vfill
+  {\Large Sergio Pablo Acuña\par}
+  \vspace{0.6cm}
+  {\large Curso 2026--2027\par}
+  {\large Diciembre de 2026\par}
+\end{titlepage}
+
+% ---------------------------------------------------------------- Índice
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+\pagenumbering{arabic}  % el límite de 10 páginas se cuenta desde aquí
+
+% ================================================================ 1
+\section{Introducción}
+
+La simulación de flujos compresibles es una pieza habitual del análisis de
+seguridad en ingeniería nuclear: transitorios de despresurización, ondas de
+presión en tuberías o descargas de vapor se describen con leyes de conservación
+hiperbólicas cuya resolución numérica fiable exige mallas finas y pasos de tiempo
+limitados por la condición CFL. Cuando la misma simulación debe repetirse para
+muchas condiciones iniciales (barridos paramétricos, cuantificación de
+incertidumbre, optimización), su coste acumulado motiva el uso de
+\emph{modelos sustitutos} entrenados con datos del propio solver.
+
+Los \emph{operadores neuronales} \cite{kovachki2023} plantean ese sustituto en
+el nivel adecuado: en lugar de ajustar una función de un número fijo de
+parámetros, aprenden una aplicación entre espacios de funciones, aquí
+\[
+  \mathcal{G}:\; U(\cdot,0)\;\longmapsto\; U(\cdot,T),
+\]
+que lleva el estado inicial al estado en un tiempo final $T$. El operador
+neuronal de Fourier (FNO) \cite{li2021} parametriza los núcleos integrales de la
+red en el espacio de Fourier, truncado a un número finito de modos, de modo que
+sus pesos no dependen de la malla y el modelo puede evaluarse a resoluciones
+distintas de la de entrenamiento.
+
+Las ecuaciones de Euler son un caso exigente para esta idea. Sus soluciones
+desarrollan discontinuidades (choques y contactos) aun partiendo de datos
+suaves; el espectro de una discontinuidad decae solo como $1/k$, de modo que
+truncar modos de Fourier produce oscilaciones de tipo Gibbs; y nada en la
+arquitectura garantiza que la red conserve masa, momento y energía ni que
+mantenga $\rho>0$ y $p>0$.
+
+\paragraph{Objetivo.} Aprender $\mathcal{G}$ para Euler 1D en un dominio
+periódico con un FNO 1D (biblioteca \texttt{neuraloperator}), entrenado con
+1000 ejecuciones de un solver MUSCL--Hancock con flujo HLLC y evaluado en 200
+ejecuciones reservadas, y compararlo con dicho solver en precisión, conservación,
+positividad, generalización y coste. La tabla~\ref{tab:experimentos} resume la
+matriz de experimentos.
+
+\begin{table}[h]
+  \centering
+  \small
+  \begin{tabular}{@{}llp{5.0cm}@{}}
+    \toprule
+    Experimento & Variable barrida & Pregunta que responde \\
+    \midrule
+    E1 Verificación del solver & Problemas de Toro vs.\ solver exacto & ¿Son fiables los datos de referencia? \\
+    E2 Tamaño del conjunto & 100, 300 y 1000 ejecuciones & ¿Cuántos datos hacen falta? \\
+    E3 Modos de Fourier & 8, 16 y 32 modos & Resolución de choques frente a oscilaciones \\
+    E4 Superresolución & 256, 512 y 1024 celdas & ¿Es el operador independiente de la malla? \\
+    E5 Directo vs.\ autorregresivo & Un paso hasta $T$ vs.\ $n$ pasos & Acumulación de error y estabilidad \\
+    E6 Fuera de distribución & Sod, Lax, Shu--Osher; $U$ vs.\ $W$ & Generalización y variables de entrada \\
+    E7 Coste & Tiempos en CPU y GPU & Número de ejecuciones $N^*$ a partir del cual compensa \\
+    \bottomrule
+  \end{tabular}
+  \caption{Matriz de experimentos de la Tarea 14b.}
+  \label{tab:experimentos}
+\end{table}
+
+El documento se organiza así: la sección~\ref{sec:euler} presenta el modelo
+físico; la sección~\ref{sec:solvers}, los solvers que generan la verdad
+terreno; las secciones~\ref{sec:e1}--\ref{sec:e7} recogen cada experimento, y la
+sección~\ref{sec:conclusiones}, las conclusiones. El apéndice~\ref{app:fno}
+desarrolla la teoría del FNO.
+
+% ================================================================ 2
+\section{Ecuaciones de Euler 1D}
+\label{sec:euler}
+
+\subsection{Leyes de conservación y cierre}
+
+El flujo unidimensional, no viscoso y sin conducción de calor de un gas ideal se
+rige por la conservación de masa, momento y energía:
+\begin{equation}
+  \partial_t U + \partial_x F(U) = 0,\qquad
+  U=\begin{pmatrix}\rho\\ \rho u\\ E\end{pmatrix},\qquad
+  F(U)=\begin{pmatrix}\rho u\\ \rho u^2+p\\ u\,(E+p)\end{pmatrix},
+  \label{eq:euler}
+\end{equation}
+con densidad $\rho$, velocidad $u$, presión $p$ y energía total por unidad de
+volumen $E$. El sistema se cierra con la ecuación de estado del gas ideal
+politrópico,
+\begin{equation}
+  p=(\gamma-1)\Bigl(E-\tfrac12\rho u^2\Bigr),\qquad \gamma=1{,}4 .
+  \label{eq:eos}
+\end{equation}
+Junto a las variables conservativas $U$ se usan las primitivas
+$W=(\rho,u,p)$, más naturales para imponer condiciones físicas. Todas las
+magnitudes son adimensionales: longitudes referidas a la del dominio $L=1$,
+densidades y presiones a valores de referencia $\rho_0$, $p_0$, velocidades a
+$\sqrt{p_0/\rho_0}$ y tiempos a $L/\sqrt{p_0/\rho_0}$. Un estado es
+\emph{admisible} si $\rho>0$ y $p>0$.
+
+\subsection{Hiperbolicidad y estructura de ondas}
+
+Para soluciones suaves, \eqref{eq:euler} equivale a
+$\partial_t U + A(U)\,\partial_x U = 0$ con $A=\partial F/\partial U$, cuyos
+autovalores son reales y distintos,
+\begin{equation}
+  \lambda_1=u-c,\qquad \lambda_2=u,\qquad \lambda_3=u+c,\qquad
+  c=\sqrt{\gamma p/\rho},
+\end{equation}
+de modo que el sistema es estrictamente hiperbólico: la información se propaga
+con velocidades finitas a lo largo de tres familias de características. Las
+familias 1 y 3 (ondas acústicas) son \emph{genuinamente no lineales}: sus
+características pueden converger y formar \emph{choques}, o divergir y formar
+\emph{rarefacciones}. La familia 2 es \emph{linealmente degenerada}: transporta
+discontinuidades de contacto, a través de las cuales saltan $\rho$ y la
+temperatura pero no $u$ ni $p$.
+
+\subsection{Soluciones débiles y condiciones de salto}
+
+Como las características no lineales se cruzan en tiempo finito, incluso datos
+iniciales suaves desarrollan discontinuidades. Las soluciones se entienden
+entonces en sentido débil, a partir de la forma integral de \eqref{eq:euler}
+sobre cualquier intervalo $[x_1,x_2]$:
+\begin{equation}
+  \frac{\mathrm d}{\mathrm dt}\int_{x_1}^{x_2} U\,\mathrm dx
+  = F\bigl(U(x_1,t)\bigr)-F\bigl(U(x_2,t)\bigr).
+  \label{eq:integral}
+\end{equation}
+Una discontinuidad que se mueve con velocidad $S$ debe cumplir las condiciones
+de Rankine--Hugoniot, $S\,[U]=[F(U)]$, donde $[\cdot]$ denota el salto a través
+de ella. Las soluciones débiles no son únicas: se selecciona la físicamente
+relevante con una condición de entropía, que admite choques compresivos y
+descarta choques de expansión.
+
+\subsection{El problema de Riemann}
+
+El problema de Riemann es el problema de valor inicial con dos estados
+constantes, $W=W_L$ para $x<x_0$ y $W=W_R$ para $x>x_0$. Su solución es
+autosemejante, función solo de $\xi=(x-x_0)/t$, y consta de tres ondas, una por
+familia: una onda izquierda (choque o rarefacción), un contacto y una onda
+derecha. Entre ellas aparece una \emph{región estrella} con presión $p^*$ y
+velocidad $u^*$ comunes, determinadas por la ecuación algebraica
+$f_L(p^*)+f_R(p^*)+(u_R-u_L)=0$ \cite{toro2009}. Su relevancia es doble: el
+tubo de choque de Sod \cite{sod1978} y los demás problemas de Riemann de Toro
+son casos de prueba con solución exacta, y el problema de Riemann en cada cara
+de la malla es la base de los esquemas de volúmenes finitos tipo Godunov
+(sección~\ref{sec:solvers}).
+
+\subsection{Dominio periódico y conservación global}
+\label{sec:conservacion}
+
+Todos los datos de entrenamiento y prueba se plantean en $[0,1)$ con
+condiciones periódicas. Aplicando \eqref{eq:integral} a todo el dominio, los
+flujos de los extremos se cancelan y los totales se conservan exactamente,
+$\frac{\mathrm d}{\mathrm dt}\int_0^1 U\,\mathrm dx=0$. Un esquema en forma
+conservativa hereda esta propiedad a error de redondeo, de modo que cualquier
+deriva en la predicción del FNO es atribuible a la red. Se cuantifica con
+\begin{equation}
+  \varepsilon_{\mathrm{cons}}(q)=
+  \frac{\bigl|\int_0^1 q_{\mathrm{FNO}}(x,T)\,\mathrm dx-\int_0^1 q(x,0)\,\mathrm dx\bigr|}
+       {\bigl|\int_0^1 q(x,0)\,\mathrm dx\bigr|},
+  \qquad q\in\{\rho,\ \rho u,\ E\}.
+  \label{eq:econs}
+\end{equation}
+
+% ================================================================ 3
+\section{Solvers numéricos de referencia}
+\label{sec:solvers}
+\pendiente{solver exacto de Riemann y esquema MUSCL--Hancock + HLLC (sub-tarea 1.7b)}
+
+% ================================================================ E1--E7
+\section{E1: verificación del solver}
+\label{sec:e1}
+\pendiente{sub-tarea 1.7b}
+
+\section{E2: tamaño del conjunto de entrenamiento}
+\label{sec:e2}
+\pendiente{Fase 4}
+
+\section{E3: número de modos de Fourier}
+\label{sec:e3}
+\pendiente{Fase 4}
+
+\section{E4: superresolución}
+\label{sec:e4}
+\pendiente{Fase 4}
+
+\section{E5: predicción directa frente a autorregresiva}
+\label{sec:e5}
+\pendiente{Fase 4}
+
+\section{E6: casos fuera de distribución y variables de entrada}
+\label{sec:e6}
+\pendiente{Fase 4}
+
+\section{E7: coste y punto de equilibrio}
+\label{sec:e7}
+\pendiente{Fase 4}
+
+\section{Conclusiones}
+\label{sec:conclusiones}
+\pendiente{Fase 5}
+
+% ================================================================ Referencias
+\begin{thebibliography}{9}
+  \bibitem{toro2009} E.~F. Toro, \emph{Riemann Solvers and Numerical Methods for
+    Fluid Dynamics: A Practical Introduction}, 3.\textsuperscript{a} ed.,
+    Springer, 2009.
+  \bibitem{sod1978} G.~A. Sod, ``A survey of several finite difference methods
+    for systems of nonlinear hyperbolic conservation laws'', \emph{J. Comput.
+    Phys.} 27 (1978) 1--31.
+  \bibitem{li2021} Z.~Li, N.~Kovachki, K.~Azizzadenesheli, B.~Liu,
+    K.~Bhattacharya, A.~Stuart, A.~Anandkumar, ``Fourier neural operator for
+    parametric partial differential equations'', \emph{ICLR}, 2021.
+  \bibitem{kovachki2023} N.~Kovachki, Z.~Li, B.~Liu, K.~Azizzadenesheli,
+    K.~Bhattacharya, A.~Stuart, A.~Anandkumar, ``Neural operator: learning maps
+    between function spaces with applications to PDEs'', \emph{J. Mach. Learn.
+    Res.} 24 (2023) 1--97.
+\end{thebibliography}
+
+% ================================================================ Apéndice
+\clearpage
+\appendix
+\section{Teoría del operador neuronal de Fourier}
+\label{app:fno}
+\pendiente{Fase 2}
+
+\end{document}
