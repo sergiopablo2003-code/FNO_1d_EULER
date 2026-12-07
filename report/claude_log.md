@@ -67,3 +67,20 @@ verificaciones y errores detectados.
   - (b) perturbar la densidad tras el choque un 0.1 % → 4 fallos (Rankine-Hugoniot).
   - Tras las mutaciones, el solver se restauró con `git checkout`.
   - Limitación observada: la mutación (a) solo la detecta un test, porque las invariancias de reflexión y autosemejanza no distinguen errores aplicados de forma simétrica en ambos lados.
+
+### [2026-12-07] - Fase 1.2a: piezas del esquema MUSCL-Hancock + HLLC
+- **Prompt / Objetivo:** Implementar las piezas puntuales del esquema FV en `src/solvers/muscl_hllc.py`: flujo físico, limitador minmod sobre primitivas, HLLC con velocidades PVRS y paso CFL. Decisión 7 del investigador: la evolución de medio paso de Hancock (sub-tarea 1.2b) usará la forma híbrida de Toro §14.4 (caras reconstruidas en primitivas → conservativas → `Ū = U ± ½(dt/dx)[F(U^L) − F(U^R)]`).
+- **Cambios producidos:** `src/solvers/muscl_hllc.py` (parte 1), funciones puras vectorizadas sobre `(3, M)`:
+  - `physical_flux`.
+  - `minmod`.
+  - `limited_slopes` (entrada con 1 celda fantasma por lado).
+  - `_pvrs_wave_speeds` (Toro §10.5.2).
+  - `hllc_flux` (Toro, ecs. 10.37–10.39, selección por región con `np.select`).
+  - `cfl_time_step` (`ValueError` si `dt` no es finito o no es positivo).
+- **Verificación / Errores detectados:** en la revisión se detectó que la función interna `star_flux` no tenía anotaciones de tipo, lo que incumple `CLAUDE.md`; se añadieron. Comprobación manual en el intérprete con `-W error`, a la espera de los tests de la 1.2c:
+  - consistencia `|HLLC(W,W) − F(W)| = 1.1e-16` en 50 estados aleatorios;
+  - contacto estacionario de Sod resuelto exactamente (`F = [0, 1, 0]`);
+  - casos de signo de `minmod` correctos;
+  - Godunov de primer orden con HLLC en Sod (N=400, contornos transmisivos): `L1(rho) = 5.9e-3` frente al solver exacto;
+  - `cfl_time_step` lanza `ValueError` con un estado que contiene NaN.
+  - `pytest`: 65 passed (sin regresiones).
