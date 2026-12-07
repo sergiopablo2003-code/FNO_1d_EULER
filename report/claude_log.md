@@ -26,3 +26,15 @@ verificaciones y errores detectados.
   - `tests/test_state.py`: 26 tests (estado de Sod analítico E=2.5 y c=sqrt(1.4); estado en movimiento a mano; fluido en reposo E=p/(gamma-1); ida y vuelta W->U->W y U->W->U en lotes 1D/2D/3D; invariancia galileana de la energía interna; escalas extremas rho~1e-8 y 1e8; rechazo de rho<=0, p<=0, NaN, inf; formas inválidas; parámetros no físicos; inmutabilidad).
   - Eliminado `tests/.gitkeep`.
 - **Verificación / Errores detectados:** `pytest`: 26 passed en 0.40 s. Criterio de cierre de la Fase 0 cumplido. Durante la revisión se detectó una aserción vacía en `test_grid_geometry` (`x_centers.sum()*0 + dx*nx == L`, trivialmente cierta y sin valor de test); se sustituyó por la comprobación de que las celdas cubren exactamente `[0, L)`.
+
+---
+
+### [2026-12-07] - Fase 1.0: estructura de subpaquetes y reglas de versionado de resultados
+- **Prompt / Objetivo:** Adaptar la estructura del repositorio al nuevo `CLAUDE.md` antes de la Fase 1. Decisiones fijadas por el investigador para la Fase 1: (1) versionar `results/figures/`; (2) `muscl_hllc.py` admitirá contornos `periodic` y `transmissive`; (3) orden de convergencia de E1 medido con una onda de entropía suave periódica (Toro solo para comparación cualitativa y error L1); (4) reconstrucción MUSCL en variables primitivas; (5) limitador minmod; (6) velocidades de onda de HLLC con la estimación basada en presión de Toro (PVRS).
+- **Cambios producidos:**
+  - `src/{solvers,data,models,training,evaluation}/__init__.py`: subpaquetes creados (solo docstring).
+  - `.gitignore`: eliminada la regla `results/*` (ahora se versionan `metrics.json` y `results/figures/`; `predictions.npz` sigue excluido por `*.npz`); `data/` pasa a `/data/` (anclada a la raíz).
+- **Verificación / Errores detectados:**
+  - **Error 2 (`.gitignore`):** la regla `data/` sin anclar también ignoraba `src/data/`, de modo que el subpaquete de generación de datos nunca se habría versionado. Se detectó al revisar el `.gitignore` tras crear `src/data/` y se confirmó con `git check-ignore -v src/data/__init__.py`. Resolución: anclar la regla como `/data/`.
+  - `git check-ignore`: `src/data/__init__.py`, `results/E1_*/metrics.json` y `results/figures/*.pdf` se versionan; `data/*.npz`, `data/ood/*.npz` y `results/E*/predictions.npz` quedan ignorados.
+  - `pytest`: 26 passed. Se importan los cinco subpaquetes sin errores.

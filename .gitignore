@@ -11,9 +11,8 @@ __pycache__/
 # Jupyter
 .ipynb_checkpoints/
 
-# Salidas regenerables (run_all.py las reconstruye)
-results/*
-!results/.gitkeep
+# Resultados: se versionan metrics.json y results/figures/ (ligeros);
+# los arrays pesados (predictions.npz) quedan fuera por la regla *.npz.
 
 # Datos y modelos pesados
 *.npz
@@ -21,7 +20,8 @@ results/*
 *.hdf5
 *.pt
 *.pth
-data/
+# Anclado a la raíz: sin "/" inicial ignoraría también src/data/
+/data/
 
 # Sistema / editores
 .DS_Store
