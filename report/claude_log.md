@@ -152,3 +152,25 @@ verificaciones y errores detectados.
   - `pytest`: 87 passed. `python run_all.py` (lectura y figuras) y `python run_all.py --rerun` (16.6 s) se ejecutan sin errores. `metrics.json` sale idéntico byte a byte tras `--rerun` (`cmp`), así que es determinista.
   - **Error 6 (PDF no reproducibles):** tras ejecutar `run_all.py`, Git marcaba los tres PDF como modificados aunque su contenido era el mismo. `cmp -l` frente a la versión de HEAD mostró que la única diferencia era el campo `CreationDate` que matplotlib incrusta. Cada ejecución del pipeline habría generado cambios espurios en Git. Resolución: suprimir esa fecha de los metadatos. Comprobado que dos ejecuciones consecutivas dan PDF idénticos (`md5sum -c`).
   - Detectado en la revisión: la anotación `run: callable` no era un tipo válido; se sustituyó por `Callable[[], dict]`.
+
+### [2026-12-08] - Fase 1.5: tests de la lógica de medición de E1
+- **Prompt / Objetivo:** Verificar las herramientas de medida de E1 (orden observado, norma L1, medias de celda exactas, configuración de Toro y contrato de `metrics.json`) sin volver a probar el solver.
+- **Cambios producidos:** `tests/test_solver_verification.py` (20 tests):
+  - `observed_orders` recupera `q ∈ {1, 2, 2/3}` en mallas no diádicas y en arrays `(K, 3)`.
+  - Propiedades de norma de `l1_errors` (identidad, simetría, desigualdad triangular) e independencia de la resolución con un desfase constante.
+  - Medias de celda con `t=0`: mezcla 1/4–3/4 exacta en la celda cortada.
+  - **Ley integral de conservación** `∫U(t) = ∫U(0) − t[F(U_R) − F(U_L)]` en los 5 tests de Toro, con tolerancia igual a la cota del punto medio en las discontinuidades.
+  - Convergencia de la cuadratura con `n_sub`.
+  - Ninguna onda llega al contorno.
+  - `run_e1` en miniatura: estructura, determinismo byte a byte y monotonía.
+- **Verificación / Errores detectados:**
+  - **Error 7 (dos tests mal diseñados):**
+    - (a) Exigí `max|Δ| < 1e-2` a la cuadratura con `n_sub=128`. Con una discontinuidad dentro de la celda, el punto medio converge solo como O(1/n_sub) (0.059 → 0.029 → 0.0037). Se sustituyó por decrecimiento monótono en L1.
+    - (b) Exigí que el error decreciera de N=50 a 100 en las tres variables. En el test 5 de Toro el error en `u` sube (0.147 → 0.155) porque su choque izquierdo es casi estacionario y genera oscilaciones post-choque, un fenómeno conocido de los choques lentos; `rho` y `p` sí decrecen. La monotonía se exige solo a `rho` y `p`, con el motivo documentado en el test.
+    - Ambos se detectaron al ejecutar pytest y diagnosticar los valores en el intérprete.
+  - **Hallazgo:** la referencia con `n_sub=32` tiene un sesgo de cuadratura O(dx/n_sub) en las celdas con discontinuidad. Se cuantificó frente a `n_sub=2048` con N=1600: < 1 % del error medido en todos los casos salvo `u` en el test 5 (3.4 %). No altera las conclusiones de E1 y se mantiene `n_sub=32`.
+  - `pytest`: 107 passed en 2.4 s.
+  - Prueba de mutación de `solver_verification.py`, restaurado después con `git checkout`:
+    - (a) L1 sin valor absoluto → 6 fallos;
+    - (b) promedio en primitivas en lugar de conservativas → 5;
+    - (c) cuadratura de extremo izquierdo en lugar de punto medio → 1.
