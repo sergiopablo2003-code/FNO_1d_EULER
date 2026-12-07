@@ -38,3 +38,15 @@ verificaciones y errores detectados.
   - **Error 2 (`.gitignore`):** la regla `data/` sin anclar también ignoraba `src/data/`, de modo que el subpaquete de generación de datos nunca se habría versionado. Se detectó al revisar el `.gitignore` tras crear `src/data/` y se confirmó con `git check-ignore -v src/data/__init__.py`. Resolución: anclar la regla como `/data/`.
   - `git check-ignore`: `src/data/__init__.py`, `results/E1_*/metrics.json` y `results/figures/*.pdf` se versionan; `data/*.npz`, `data/ood/*.npz` y `results/E*/predictions.npz` quedan ignorados.
   - `pytest`: 26 passed. Se importan los cinco subpaquetes sin errores.
+
+### [2026-12-07] - Fase 1.1a: solver exacto del problema de Riemann
+- **Prompt / Objetivo:** Implementar el solver exacto de Toro (cap. 4) para gas ideal en `src/solvers/exact_riemann.py`, que servirá de referencia para E1. Los tests se dejan para la sub-tarea 1.1b.
+- **Cambios producidos:** `src/solvers/exact_riemann.py` (numpy puro, reutiliza `GasParams`):
+  - `_pressure_function`: `f_K(p)` y su derivada, con rama de choque (Rankine-Hugoniot) y de rarefacción (isentrópica).
+  - `_guess_pressure`: estimación PVRS con valor mínimo de 1e-6.
+  - `star_state`: Newton-Raphson con criterio relativo de Toro (ec. 4.44); `ValueError` si hay vacío o estados no físicos y `RuntimeError` si no converge.
+  - `_side_solution` y `sample`: muestreo vectorizado en `xi=(x-x0)/t` (choque / rarefacción con cabeza, abanico y cola) que devuelve `W (3, Nx)`.
+  - `exact_riemann_solution`: función pública; con `t=0` devuelve el dato inicial. La solución es puntual, no promediada en celda.
+- **Verificación / Errores detectados:**
+  - **Error 3 (signo en el abanico de rarefacción):** la velocidad del abanico se escribió como `2/(g+1)(s c_K + ...)`, pero Toro (ec. 4.56) da `+c_L` en la rama izquierda (`s=-1`) y `-c_R` en la derecha (`s=+1`), es decir, `-s c_K`. Se detectó al releer el código contra las ecuaciones antes de ejecutarlo y se corrigió. La continuidad en la cabeza y la cola del abanico de Sod (abajo) confirma la corrección.
+  - Comprobación manual en el intérprete, sin tests todavía: `(p*, u*)` de los tests 1–5 de Toro (tabla 4.3) coinciden con las 5–6 cifras tabuladas. En Sod con `t=0.25`, los únicos saltos aparecen en `x≈0.732` (contacto, `0.5 + u* t`) y `x≈0.938` (choque); el abanico es continuo. Con `-W error` no aparece ningún aviso numérico.
