@@ -50,3 +50,20 @@ verificaciones y errores detectados.
 - **Verificación / Errores detectados:**
   - **Error 3 (signo en el abanico de rarefacción):** la velocidad del abanico se escribió como `2/(g+1)(s c_K + ...)`, pero Toro (ec. 4.56) da `+c_L` en la rama izquierda (`s=-1`) y `-c_R` en la derecha (`s=+1`), es decir, `-s c_K`. Se detectó al releer el código contra las ecuaciones antes de ejecutarlo y se corrigió. La continuidad en la cabeza y la cola del abanico de Sod (abajo) confirma la corrección.
   - Comprobación manual en el intérprete, sin tests todavía: `(p*, u*)` de los tests 1–5 de Toro (tabla 4.3) coinciden con las 5–6 cifras tabuladas. En Sod con `t=0.25`, los únicos saltos aparecen en `x≈0.732` (contacto, `0.5 + u* t`) y `x≈0.938` (choque); el abanico es continuo. Con `-W error` no aparece ningún aviso numérico.
+
+### [2026-12-07] - Fase 1.1b: tests físicos del solver exacto de Riemann
+- **Prompt / Objetivo:** Validar `src/solvers/exact_riemann.py` frente a referencias independientes de la implementación.
+- **Cambios producidos:** `tests/test_exact_riemann.py` (39 tests, datos en memoria):
+  - `(p*, u*)` frente a la tabla 4.3 de Toro, tests 1–5. La tolerancia es media unidad de la última cifra tabulada; en el test 5 es relativa de 1e-5 porque sus datos son salidas redondeadas de los tests 3–4.
+  - Relaciones de cada onda en los 5 tests: en los choques, Rankine-Hugoniot completo con la velocidad S deducida de la masa y el choque localizado exactamente en S; en las rarefacciones, igualdad de entropía `p/rho^gamma` y del invariante de Riemann.
+  - Interior del abanico de Sod: entropía y `J+` constantes, característica `u - c = xi`.
+  - Contacto: `p` y `u` continuas, `rho` discontinua.
+  - Casos límite: estados iguales, rarefacciones simétricas (`u*=0`, `0<p*<p`), vacío, `rho=0`, `p<0`, NaN, `t<0`, `t=0`.
+  - Invariancias: autosemejanza, reflexión `(x,u)->(-x,-u)` y Galileo.
+  - Positividad y finitud en una malla fina.
+- **Desviación del micro-plan aprobado:** el punto 2 (residuo `f_L+f_R+Δu ≈ 0`) se sustituyó por la verificación de Rankine-Hugoniot y de las relaciones isentrópicas onda a onda. Evaluar el residuo exigía reutilizar `_pressure_function` de la propia implementación, y eso viola la regla de no copiar la lógica que se está probando. Las relaciones de onda verifican lo mismo (que `p*` conecta ambos estados) desde la física.
+- **Verificación / Errores detectados:** `pytest`: 65 passed (26 de estado + 39 nuevos). Prueba de mutación para confirmar que los tests no son triviales:
+  - (a) reintroducir el Error 3 (signo de `c_K` en el abanico) → 1 fallo (`test_sod_rarefaction_fan...`);
+  - (b) perturbar la densidad tras el choque un 0.1 % → 4 fallos (Rankine-Hugoniot).
+  - Tras las mutaciones, el solver se restauró con `git checkout`.
+  - Limitación observada: la mutación (a) solo la detecta un test, porque las invariancias de reflexión y autosemejanza no distinguen errores aplicados de forma simétrica en ambos lados.
