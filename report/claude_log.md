@@ -227,3 +227,12 @@ verificaciones y errores detectados.
   - La tabla de Toro desbordaba el margen 160 pt; se compactó (`\footnotesize`, `\tabcolsep` de 2.5 pt, estados del test 5 redondeados en la tabla con nota) hasta 0 avisos. Dos intentos de edición por script (Python con escapes `\b` y `sed` con `\setlength`) no se aplicaron. Se detectó porque el aviso `Overfull` persistía, y se rehicieron con el editor.
   - **Error 10 (explicación física incorrecta en el borrador):** la primera redacción atribuía el bajo orden del test 2 a que "la baja densidad amplifica el error relativo", pero E1 mide error L1 absoluto. Se detectó al releer el texto contra la métrica definida en el propio montaje. Se corrigió con el argumento correcto: en la región casi vacía, `u = rho u / rho` está mal condicionada, lo que cuadra con que el peor orden sea el de `u` (0.62). También se unificó la anchura del contacto (4–6 celdas).
   - Compila sin avisos (`Overfull`/referencias); PDF reproducible (MD5 idéntico entre compilaciones); páginas revisadas visualmente.
+
+### [2026-12-08] - Fase 1.8: cierre de la Fase 1 y pull request
+- **Prompt / Objetivo:** Cerrar formalmente la Fase 1 en el ROADMAP y abrir la pull request de `feat/solver_riemann` hacia `main` (sin fusionarla).
+- **Cambios producidos:**
+  - `ROADMAP.md`: Fase 1 marcada `[COMPLETADA]`; el criterio de cierre nombra los tres archivos de tests reales en lugar de `tests/test_solvers.py`; añadida a la Fase 4 la decisión pendiente sobre la normalización de `ε_cons(rho u)`.
+- **Verificación / Errores detectados:**
+  - `pytest`: 107 passed.
+  - Criterios de cierre de la Fase 1 cumplidos: tests de los solvers en verde, conservación periódica ≤ 2.2e-16 y sección E1 redactada.
+  - Errores documentados en la bitácora hasta ahora: 10.

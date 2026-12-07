@@ -16,7 +16,7 @@ En lugar de un único notebook monolítico, `notebooks/` se divide en cuadernos 
 * **Objetivo:** Estructura base, `.gitignore` y definiciones de datos inmutables en `src/state.py`.
 * **Criterio de cierre:** `pytest tests/test_state.py` pasa al 100%.
 
-### Fase 1: Solvers Numéricos de Referencia (`src/solvers/`) + Base del Informe
+### Fase 1: Solvers Numéricos de Referencia (`src/solvers/`) + Base del Informe [COMPLETADA]
 * **Objetivo:** Disponer de un generador de verdad terreno verificado a precisión de máquina.
 * **Tareas:**
   1. **Solver Exacto de Riemann (Tarea 4):** Implementar el solver exacto de Toro para gas ideal ($\gamma = 1.4$) en `src/solvers/exact_riemann.py` (implementación y tests en turnos separados).
@@ -24,7 +24,7 @@ En lugar de un único notebook monolítico, `notebooks/` se divide en cuadernos 
   3. **Experimento E1 (Verificación):** Contrastar MUSCL-Hancock + HLLC frente al solver exacto en los problemas de Toro, medir orden de convergencia en malla y guardar métricas/figuras en `results/E1_solver_verification/`.
   4. **Notebook 01:** Explicar celda por celda los solvers con el problema de Sod.
   5. **Redacción inicial (`report/informe.tex`):** Crear plantilla LaTeX (portada, índice) y redactar la introducción al problema físico, las ecuaciones de Euler 1D, el funcionamiento de ambos solvers y la sección de resultados de **E1**.
-* **Criterio de cierre:** Todos los tests en `tests/test_solvers.py` pasan; conservación periódica verificada a $\sim 10^{-14}$; sección E1 redactada.
+* **Criterio de cierre:** Todos los tests de los solvers pasan (`tests/test_exact_riemann.py`, `tests/test_muscl_hllc.py`, `tests/test_solver_verification.py`); conservación periódica verificada a $\sim 10^{-14}$; sección E1 redactada.
 
 ### Fase 2: Prototipo FNO en Problema de Juguete (`src/models/` + Notebook 02 + Apéndice)
 * **Objetivo:** Validar `neuraloperator` y comprender el comportamiento espectral antes de atacar Euler.
@@ -55,6 +55,7 @@ En lugar de un único notebook monolítico, `notebooks/` se divide en cuadernos 
   * **E6 (OOD y variables):** Evaluar en Sod, Lax y Shu-Osher, y comparar entrada en variables conservativas vs. primitivas (`results/E6_ood_and_variables/`).
   * **E7 (Coste y punto de equilibrio $N^*$):** Medir tiempos en CPU y GPU para calcular $N^* = \frac{N_{\text{train}} C_{\text{solver}} + C_{\text{entrenamiento}}}{C_{\text{solver}} - C_{\text{FNO}}}$ (`results/E7_cost_breakeven/`).
   * **Notebook 04:** Visualizar y contrastar los resultados de E2–E7.
+* **Decisión pendiente (antes de empezar):** normalización de $\varepsilon_{\text{cons}}(q)$. La definición del enunciado divide por $\left|\int q(x,0)\,dx\right|$, que puede ser $\approx 0$ para $q = \rho u$ con datos periódicos (ver Errores 4–5 de `report/claude_log.md`).
 * **Criterio de cierre:** Todos los `metrics.json` generados; **Notebook 04** completado.
 
 ### Fase 5: Reproducibilidad Total (`run_all.py`) y Cierre del Informe (`report/`)
