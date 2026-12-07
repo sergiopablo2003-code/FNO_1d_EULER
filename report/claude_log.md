@@ -101,3 +101,21 @@ verificaciones y errores detectados.
   - **Error 4 (métrica de conservación mal planteada):** la primera comprobación normalizaba por `|∫U0|` y dio un error "relativo" de 1.29 en el momento. No era un fallo del solver: `∫rho u` inicial era ≈ −2e-17, así que el cociente no tenía sentido. Se detectó al ver que masa y energía salían bien y solo fallaba la variable de integral nula. Se resolvió normalizando por `∫|U|`, y así se hará en los tests de la 1.2c.
   - Se corrigió la afirmación del docstring de que `solve_trajectory(...)[-1]` "coincide" con `solve`: difieren hasta 1.5e-2 cerca de los choques, porque los recortes en cada `t_k` cambian la secuencia de pasos. Son iguales solo dentro del error de truncamiento.
   - `pytest`: 65 passed (sin regresiones).
+
+### [2026-12-07] - Fase 1.2c: tests físicos del esquema MUSCL-Hancock + HLLC
+- **Prompt / Objetivo:** Validar `src/solvers/muscl_hllc.py` con referencias independientes de la implementación, incluidas las exigencias de `CLAUDE.md` (positividad y conservación periódica a precisión de máquina).
+- **Cambios producidos:** `tests/test_muscl_hllc.py` (22 tests, N ≤ 128, datos en memoria):
+  1. Conservación de `∫rho`, `∫rho u`, `∫E` (< 1e-14) y positividad en tres datos periódicos: onda suave que forma choque, dos discontinuidades y flujo hipersónico con `p = 1e-3`.
+  2. Consistencia de HLLC; contacto estacionario aislado preservado exactamente hasta `T=1`; propiedades TVD de minmod; `limited_slopes` exacto con datos lineales.
+  3. Estado constante estacionario (ambos `bc`); invariancia por traslación periódica bit a bit; simetría especular `(x,u)->(-x,-u)` a 1e-13.
+  4. Sod frente al solver exacto (L1 < 5e-3 y decreciente de N=100 a 200); orden ≥ 1.7 en la onda de entropía suave con medias de celda analíticas; Toro test 2 casi en vacío con positividad.
+  5. `T` alcanzado exactamente (espía sobre `muscl_hancock_step` vía `monkeypatch`); forma y conservación de `solve_trajectory`; `ValueError` con `bc`, `U0`, forma o `n_steps` inválidos; `RuntimeError` con `cfl=5` llamando a `_advance` directamente.
+- **Verificación / Errores detectados:**
+  - **Error 5 (normalización de la conservación, segunda vez):** la métrica `|Δ∫U| / ∫|U0|`, adoptada tras el Error 4, dio `0/0 = NaN` en los datos con fluido en reposo (`rho u ≡ 0`), y fallaron 2 tests. Se detectó por el `RuntimeWarning: invalid value encountered in divide` de pytest. Resolución: escalas siempre positivas con sentido físico, `∫rho`, `∫rho c` (momento acústico) y `∫E`.
+  - `pytest`: 87 passed en 1.7 s.
+  - Prueba de mutación del solver, restaurado después con `git checkout`:
+    - (a) celdas fantasma transmisivas en modo periódico → 6 fallos;
+    - (b) signo invertido en el medio paso de Hancock → 7;
+    - (c) minmod cambiado por maxmod → 4;
+    - (d) flujo `F*_R` suprimido → 9.
+  - Criterio de cierre de los solvers (Fase 1, tareas 1–2) cumplido; queda pendiente E1.
