@@ -1,67 +1,66 @@
 # ROADMAP — Tarea 14b: Operador Neuronal de Fourier (FNO) para Ecuaciones de Euler 1D
 
 ## 1. Arquitectura de Notebooks (Filosofía de Aprendizaje por Bloques)
-En lugar de un único notebook monolítico, el directorio `notebooks/` se estructura en cuadernos cortos y autocontenidos que ilustran cada bloque del sistema mediante ejemplos de juguete importando la lógica desde `src/`:
+En lugar de un único notebook monolítico, `notebooks/` se divide en cuadernos cortos y autocontenidos que importan la lógica desde `src/`:
 
-* `notebooks/01_solvers_fv_juguete.ipynb`: Validación paso a paso del solver exacto de Riemann y del esquema MUSCL-Hancock + HLLC sobre problemas clásicos de Toro (ej. tubo de choque de Sod), visualizando conservación de masa, momento y energía.
-* `notebooks/02_fno_juguete_difusion.ipynb`: Construcción y entrenamiento de un FNO 1D desde cero/con `neuraloperator` sobre la ecuación de difusión 1D ($\partial_t u = \nu \partial_{xx} u$) con condiciones periódicas para verificar independencia de malla (superresolución) y entender el filtrado en el espacio de Fourier antes de pasar a sistemas no lineales con choques.
-* `notebooks/03_dataset_euler_diagnostico.ipynb`: Inspección estadística de las dos familias de condiciones iniciales aleatorias para Euler 1D (problemas de Riemann aleatorios y perturbaciones suaves que desarrollan choques), verificación de positividad ($\rho > 0, p > 0$) y ausencia de `NaN`.
-* `notebooks/04_euler_fno_resultados.ipynb`: Evaluación comparativa del FNO frente a MUSCL-Hancock en los experimentos E2–E7 (oscilaciones de Gibbs junto a choques, conservación, positividad, generalización OOD y punto de equilibrio de coste $N^*$).
+* `notebooks/01_solvers_fv_juguete.ipynb`: Validación paso a paso del solver exacto de Riemann y de MUSCL-Hancock + HLLC sobre problemas clásicos de Toro (ej. tubo de choque de Sod), visualizando conservación de masa, momento y energía.
+* `notebooks/02_fno_juguete_difusion.ipynb`: Prototipo de FNO 1D sobre la ecuación de difusión 1D ($\partial_t u = \nu \partial_{xx} u$) periódica para comprobar superresolución sin reentrenar y entender el truncamiento de modos de Fourier antes de pasar a choques.
+* `notebooks/03_dataset_euler_diagnostico.ipynb`: Auditoría estadística de las dos familias de condiciones iniciales aleatorias para Euler 1D (Riemann aleatorios y perturbaciones suaves que desarrollan choques), positividad ($\rho > 0, p > 0$) y ausencia de `NaN`.
+* `notebooks/04_euler_fno_resultados.ipynb`: Análisis visual de los experimentos E2–E7 (oscilaciones de Gibbs junto a choques, conservación $\epsilon_{\text{cons}}$, positividad, generalización OOD y punto de equilibrio $N^*$).
 
 ---
 
 ## 2. Fases de Desarrollo y Hitos (Checks)
 
-### Fase 0: Preparación del Repositorio y Contratos
-* **Objetivo:** Estructura base y definiciones de datos inmutables.
-* **Tareas:**
-  * Configurar estructura: `src/`, `tests/`, `notebooks/`, `results/`, `report/`, `run_all.py`, `CLAUDE.md` y `report/claude_log.md`.
-  * Definir contratos de datos (`dataclasses` o estructuras tipadas) para estado conservativo $U = (\rho, \rho u, E)$, variables primitivas $(\rho, u, p)$, parámetros de malla $(N_x, L, \gamma=1.4, \text{CFL})$ y configuración de experimentos.
-* **Criterio de cierre:** `pytest` corre sin errores sobre los tests de conversión conservativas $\leftrightarrow$ primitivas y positividad.
+### Fase 0: Preparación del Repositorio y Contratos [COMPLETADA]
+* **Objetivo:** Estructura base, `.gitignore` y definiciones de datos inmutables en `src/state.py`.
+* **Criterio de cierre:** `pytest tests/test_state.py` pasa al 100%.
 
-### Fase 1: Solvers Numéricos de Referencia (`src/solvers/`)
-* **Objetivo:** Disponer de un generador de datos de verdad terreno fiable y verificado a precisión de máquina.
+### Fase 1: Solvers Numéricos de Referencia (`src/solvers/`) + Base del Informe
+* **Objetivo:** Disponer de un generador de verdad terreno verificado a precisión de máquina.
 * **Tareas:**
-  1. **Solver Exacto de Riemann (Tarea 4):** Implementar el solver exacto de Toro para gas ideal ($\gamma = 1.4$) como referencia analítica.
-  2. **Solver de Volúmenes Finitos (Tarea 5):** Implementar esquema de segundo orden MUSCL-Hancock con limitador de pendiente (ej. Minmod/MC) y flujo numérico HLLC en dominio periódico.
-  3. **Experimento E1 (Verificación):** Contrastar MUSCL-Hancock + HLLC frente al solver exacto en los problemas de prueba de Toro (Toro 1–5) y verificar orden de convergencia en malla y conservación exacta de $\int_0^L U \, dx$ en dominio periódico.
-  4. **Notebook 01:** Documentar el funcionamiento celda por celda con el problema de Sod.
-* **Criterio de cierre:** Todos los tests en `tests/test_solvers.py` pasan; conservación de masa, momento y energía verificada a orden de redondeo ($\sim 10^{-14}$).
+  1. **Solver Exacto de Riemann (Tarea 4):** Implementar el solver exacto de Toro para gas ideal ($\gamma = 1.4$) en `src/solvers/exact_riemann.py` (implementación y tests en turnos separados).
+  2. **Solver de Volúmenes Finitos (Tarea 5):** Implementar esquema de segundo orden MUSCL-Hancock con limitador de pendiente y flujo HLLC en dominio periódico en `src/solvers/muscl_hllc.py`.
+  3. **Experimento E1 (Verificación):** Contrastar MUSCL-Hancock + HLLC frente al solver exacto en los problemas de Toro, medir orden de convergencia en malla y guardar métricas/figuras en `results/E1_solver_verification/`.
+  4. **Notebook 01:** Explicar celda por celda los solvers con el problema de Sod.
+  5. **Redacción inicial (`report/informe.tex`):** Crear plantilla LaTeX (portada, índice) y redactar la introducción al problema físico, las ecuaciones de Euler 1D, el funcionamiento de ambos solvers y la sección de resultados de **E1**.
+* **Criterio de cierre:** Todos los tests en `tests/test_solvers.py` pasan; conservación periódica verificada a $\sim 10^{-14}$; sección E1 redactada.
 
-### Fase 2: Prototipo FNO en Problema de Juguete (`src/models/` + Notebook 02)
-* **Objetivo:** Validar el pipeline de `neuraloperator` y comprender el comportamiento espectral antes de atacar Euler.
+### Fase 2: Prototipo FNO en Problema de Juguete (`src/models/` + Notebook 02 + Apéndice)
+* **Objetivo:** Validar `neuraloperator` y comprender el comportamiento espectral antes de atacar Euler.
 * **Tareas:**
-  1. Implementar un generador rápido analítico/espectral para la ecuación de difusión 1D periódica.
-  2. Configurar la arquitectura FNO 1D (`neuraloperator`) y el bucle de entrenamiento en PyTorch.
-  3. **Notebook 02:** Entrenar en $N_x = 128$ y evaluar superresolución en $N_x = 256, 512$ para confirmar la invariancia respecto a la discretización.
-* **Criterio de cierre:** El error $L^2$ en superresolución se mantiene estable sin reentrenar.
+  1. Implementar generador analítico/espectral para difusión 1D periódica y wrapper del modelo FNO 1D en `src/models/fno1d.py`.
+  2. **Notebook 02:** Entrenar en $N_x = 128$ y evaluar superresolución en $N_x = 256, 512$ verificando estabilidad del error $L^2$.
+  3. **Redacción del Apéndice (`report/informe.tex`):** Redactar el apéndice teórico (máx. 1.5–2 páginas) sobre el operador neuronal de Fourier y su invarianza de discretización.
+* **Criterio de cierre:** Error $L^2$ en superresolución estable sin reentrenar; apéndice teórico redactado.
 
-### Fase 3: Generación y Auditoría del Dataset de Euler 1D (`src/data/`)
-* **Objetivo:** Generar 1000 trayectorias de entrenamiento y 200 de prueba ($N_x = 256$) más casos OOD.
+### Fase 3: Generación y Auditoría del Dataset de Euler 1D (`src/data/` + Notebook 03)
+* **Objetivo:** Generar en `data/` los conjuntos de entrenamiento (1000), prueba multirresolución (200 en $N_x = 256, 512, 1024$) y casos OOD.
 * **Tareas:**
-  1. Implementar generador de condiciones iniciales periódicas de dos familias:
-     * *Familia A:* Problemas de Riemann múltiples/aleatorios con estados y posiciones de salto aleatorios (garantizando periodicidad y $\rho, p > 0$).
-     * *Familia B:* Perturbaciones suaves (superposición de modos de Fourier aleatorios) que evolucionan formando choques antes de $T$.
-  2. Implementar pipeline de generación en disco (formato `.npz` o `.h5`) ejecutando MUSCL-Hancock + HLLC hasta $T$.
-  3. Auditar el dataset (rangos, distribución de números de Mach de choque, positividad estricta, cero `NaN`) y documentar en **Notebook 03**.
-  4. Generar conjuntos de evaluación adicionales: resoluciones $512$ y $1024$ (para E4) y casos fuera de distribución OOD: Sod, Lax y Shu-Osher (para E6).
-* **Criterio de cierre:** Dataset generado, auditado y validado mediante tests estadísticos en `tests/test_dataset.py`.
+  1. Implementar generador de condiciones iniciales periódicas de dos familias en `src/data/initial_conditions.py`:
+     * *Familia A:* Problemas de Riemann múltiples/aleatorios con saltos y estados aleatorios ($\rho, p > 0$).
+     * *Familia B:* Perturbaciones suaves (superposición de modos de Fourier) que forman choques antes de $T$.
+  2. Implementar pipeline de generación en disco (`data/*.npz`) con MUSCL-Hancock + HLLC, guardando trayectorias intermedias en `train_256.npz` / `test_256.npz` para E5 y alineando semillas entre $256, 512$ y $1024$ para E4.
+  3. Generar casos OOD en `data/ood/`: Sod, Lax y Shu-Osher.
+  4. Auditar el dataset (rangos, números de Mach de choque, positividad, cero `NaN`) y documentar en **Notebook 03**.
+* **Criterio de cierre:** Tests estadísticos y de integridad en `tests/test_dataset.py` pasan; datasets generados y auditados.
 
-### Fase 4: Entrenamiento del FNO 1D en Euler y Barrido de Experimentos (`src/training/` & `src/evaluation/`)
-* **Objetivo:** Ejecutar la matriz completa de experimentos E2–E7.
+### Fase 4: Entrenamiento del FNO 1D en Euler y Experimentos E2–E7 (`src/training/` & `src/evaluation/`)
+* **Objetivo:** Ejecutar la matriz completa de experimentos guardando `metrics.json` y `predictions.npz` en `results/E*/`.
 * **Tareas:**
-  * **E2 (Tamaño del conjunto):** Entrenar con $100, 300$ y $1000$ muestras y medir curva de aprendizaje ($L^2$ relativo).
-  * **E3 (Modos de Fourier):** Evaluar $8, 16$ y $32$ modos analizando el compromiso entre nitidez del choque y oscilaciones de Gibbs.
-  * **E4 (Superresolución):** Evaluar el modelo entrenado en $256$ celdas directamente sobre mallas de $512$ y $1024$ celdas.
-  * **E5 (Directo vs. Autorregresivo):** Comparar predicción directa $U(0) \to U(T)$ frente a $n$ pasos intermedios $U(0) \to U(\Delta t) \to \dots \to U(T)$ (estabilidad y acumulación de error).
-  * **E6 (Fuera de distribución):** Evaluar generalización en Sod, Lax y Shu-Osher, además de comparar entrada en variables conservativas vs. primitivas.
-  * **E7 (Coste y punto de equilibrio $N^*$):** Medir tiempos de ejecución ($C_{\text{solver}}$, $C_{\text{entrenamiento}}$, $C_{\text{FNO}}$) en CPU y GPU para calcular $N^* = \frac{N_{\text{train}} C_{\text{solver}} + C_{\text{entrenamiento}}}{C_{\text{solver}} - C_{\text{FNO}}}$.
-* **Criterio de cierre:** Métricas guardadas de forma reproducible; **Notebook 04** completado.
+  * **E2 (Tamaño del conjunto):** Entrenar con $100, 300$ y $1000$ muestras (`results/E2_dataset_size/`).
+  * **E3 (Modos de Fourier):** Evaluar $8, 16$ y $32$ modos analizando nitidez del choque vs. oscilaciones de Gibbs (`results/E3_fourier_modes/`).
+  * **E4 (Superresolución):** Evaluar el modelo entrenado en $256$ celdas sobre `test_512.npz` y `test_1024.npz` (`results/E4_superresolution/`).
+  * **E5 (Directo vs. Autorregresivo):** Comparar $U(0) \to U(T)$ frente a $n$ pasos intermedios (`results/E5_direct_vs_autoregressive/`).
+  * **E6 (OOD y variables):** Evaluar en Sod, Lax y Shu-Osher, y comparar entrada en variables conservativas vs. primitivas (`results/E6_ood_and_variables/`).
+  * **E7 (Coste y punto de equilibrio $N^*$):** Medir tiempos en CPU y GPU para calcular $N^* = \frac{N_{\text{train}} C_{\text{solver}} + C_{\text{entrenamiento}}}{C_{\text{solver}} - C_{\text{FNO}}}$ (`results/E7_cost_breakeven/`).
+  * **Notebook 04:** Visualizar y contrastar los resultados de E2–E7.
+* **Criterio de cierre:** Todos los `metrics.json` generados; **Notebook 04** completado.
 
-### Fase 5: Reproducibilidad Total, `run_all.py` e Informe (`report/`)
-* **Objetivo:** Automatización de figuras y cierre documental.
+### Fase 5: Reproducibilidad Total (`run_all.py`) y Cierre del Informe (`report/`)
+* **Objetivo:** Automatización de figuras y cierre documental dentro del límite de 10 páginas.
 * **Tareas:**
-  1. Consolidar toda la generación de figuras en `results/` mediante el script único `python run_all.py`.
-  2. Verificar que `report/claude_log.md` documenta cronológicamente las sesiones y **al menos 5 errores reales** detectados, cómo se descubrieron (tests/auditoría) y cómo se resolvieron.
-  3. Redactar el informe final en `report/` respondiendo a todas las preguntas de la ficha (precisión, conservación $\epsilon_{\text{cons}}$, positividad, fenómeno de Gibbs y punto de corte $N^*$).
-* **Criterio de cierre:** Clonar el repo en limpio y ejecutar `pytest && python run_all.py` reproduce todos los resultados y figuras sin intervención manual.
+  1. Implementar `run_all.py` para regenerar todas las figuras finales en `results/figures/` a partir de los resultados guardados.
+  2. Completar las secciones E2–E7 y conclusiones en `report/informe.tex`, ajustando extensión a $\le 10$ páginas (sin contar portada ni índice).
+  3. Verificar que `report/claude_log.md` documenta todas las sesiones y **al menos 5 errores reales** detectados y resueltos.
+* **Criterio de cierre:** `pytest && python run_all.py` reproduce todas las figuras sin intervención manual y `informe.tex` compila limpio dentro del límite de páginas.
