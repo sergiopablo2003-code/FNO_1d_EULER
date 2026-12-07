@@ -174,3 +174,16 @@ verificaciones y errores detectados.
     - (a) L1 sin valor absoluto → 6 fallos;
     - (b) promedio en primitivas en lugar de conservativas → 5;
     - (c) cuadratura de extremo izquierdo en lugar de punto medio → 1.
+
+### [2026-12-08] - Fase 1.6: notebook 01 (solvers de referencia paso a paso)
+- **Prompt / Objetivo:** Explicar celda a celda, sobre Sod, el solver exacto y MUSCL-Hancock + HLLC. Decisión 9 del investigador: guardar el notebook con las salidas ejecutadas.
+- **Cambios producidos:**
+  - `notebooks/01_solvers_fv_juguete.ipynb` (468 KB, 5 figuras): (1) ecuaciones de Euler y conversiones de `state.py`; (2) `p*` y `u*` de Sod frente a la tabla de Toro, diagrama x–t de las ondas y perfiles exactos; (3) minmod sobre un escalón y flujo HLLC en una cara; (4) Sod con N = 100, 200 y 400 frente a la solución exacta (zoom en contacto y choque); (5) deriva de las integrales conservadas con `solve_trajectory`; (6) tabla de convergencia leída de `metrics.json` y test 3.
+  - Generado con un script de `nbformat` fuera del repositorio y ejecutado con `nbconvert --execute`.
+  - Eliminado `notebooks/.gitkeep`.
+- **Verificación / Errores detectados:**
+  - **Error 8 (figuras invisibles en el notebook):** la primera ejecución no mostraba ninguna figura (21 KB, sin salidas `image/png`). Causa: `src/evaluation/figures.py` llama a `matplotlib.use("Agg")` al importarse y desactiva el backend inline. Se detectó al inspeccionar las salidas con `nbformat`. Resolución local: `%matplotlib inline` tras los imports. **Pendiente de decisión:** mover `matplotlib.use("Agg")` de `figures.py` a `run_all.py` para que no afecte a futuros notebooks.
+  - En la revisión visual se corrigió la figura de conservación: las derivas exactamente nulas, recortadas a 1e-18 y unidas con líneas, parecían una oscilación. Ahora se dibujan solo marcadores, con una nota en el título.
+  - Se añadió una explicación de que la estimación PVRS da `S_R = 2.33` frente a 1.75 del choque exacto: es una cota superior, como necesita HLLC, no un error.
+  - Resultados del notebook: `p*` y `u*` coinciden con Toro con 5 cifras; deriva conservativa máxima de 2.2e-16 con choques formados; ninguna celda con error.
+  - `pytest`: 107 passed.
