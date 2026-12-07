@@ -141,3 +141,14 @@ verificaciones y errores detectados.
   - El validador de paleta de la guía de visualización no pudo ejecutarse porque Node.js no está instalado. Se usó la paleta de referencia documentada como validada para pares adyacentes (gráficas de líneas). Los avisos de contraste de los colores claros se compensan con marcador distinto por serie y leyenda, y los valores numéricos están en `metrics.json`.
   - Las figuras muestran el comportamiento físico esperado: el contacto de Sod se resuelve en ~4–5 celdas y el choque en ~2. En el test 3, la capa de densidad (`rho≈6`, anchura ~0.02) no se alcanza con N=200 por la difusión numérica, lo que explica su mayor error L1.
   - `pytest`: 87 passed.
+
+### [2026-12-08] - Fase 1.4: integración de E1 en `run_all.py`
+- **Prompt / Objetivo:** Añadir la etapa E1 al script maestro. Por defecto lee el `metrics.json` versionado (y lo calcula solo si falta) y siempre regenera las figuras; con `--rerun` recalcula las métricas.
+- **Cambios producidos:**
+  - `run_all.py`: `argparse` con `--rerun`, `_load_or_run` y `stage_e1`, que solo llama a `src/`.
+  - `src/evaluation/figures.py` (fuera del micro-plan, una línea en dos llamadas): `savefig(..., metadata={"CreationDate": None})`.
+  - Las tres figuras de E1 se regeneran sin fecha.
+- **Verificación / Errores detectados:**
+  - `pytest`: 87 passed. `python run_all.py` (lectura y figuras) y `python run_all.py --rerun` (16.6 s) se ejecutan sin errores. `metrics.json` sale idéntico byte a byte tras `--rerun` (`cmp`), así que es determinista.
+  - **Error 6 (PDF no reproducibles):** tras ejecutar `run_all.py`, Git marcaba los tres PDF como modificados aunque su contenido era el mismo. `cmp -l` frente a la versión de HEAD mostró que la única diferencia era el campo `CreationDate` que matplotlib incrusta. Cada ejecución del pipeline habría generado cambios espurios en Git. Resolución: suprimir esa fecha de los metadatos. Comprobado que dos ejecuciones consecutivas dan PDF idénticos (`md5sum -c`).
+  - Detectado en la revisión: la anotación `run: callable` no era un tipo válido; se sustituyó por `Callable[[], dict]`.

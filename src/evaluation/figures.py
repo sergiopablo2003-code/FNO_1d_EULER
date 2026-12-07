@@ -34,6 +34,7 @@ SERIES: tuple[str, ...] = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"
 MARKERS: tuple[str, ...] = ("o", "s", "^", "D", "v", "P")
 INK, INK_SOFT, GRID = "#191919", "#666666", "#e3e3e3"
 TEXT_WIDTH_IN: float = 6.3
+PDF_METADATA: dict[str, None] = {"CreationDate": None}  # PDF deterministas (sin diffs en Git)
 VAR_LABELS: tuple[str, str, str] = (r"$\rho$", r"$u$", r"$p$")
 
 
@@ -75,7 +76,7 @@ def plot_toro_profiles(
     handles, labels = axes[0].get_legend_handles_labels()
     fig.tight_layout(rect=(0, 0, 1, 0.88))  # banda superior para la leyenda común
     fig.legend(handles, labels, loc="upper center", ncol=2, bbox_to_anchor=(0.5, 1.0))
-    fig.savefig(out_path)
+    fig.savefig(out_path, metadata=PDF_METADATA)
     plt.close(fig)
 
 
@@ -101,7 +102,7 @@ def plot_e1_convergence(metrics: dict, out_path: Path) -> None:
     ax.set_ylabel(r"Error $L^1$ en $\rho$")
     ax.legend(loc="lower left", ncol=2)
     fig.tight_layout()
-    fig.savefig(out_path)
+    fig.savefig(out_path, metadata=PDF_METADATA)
     plt.close(fig)
 
 
