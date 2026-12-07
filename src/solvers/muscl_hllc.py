@@ -8,15 +8,38 @@ Parte 1 (sub-tarea 1.2a): piezas puntuales del esquema.
 * ``hllc_flux``: flujo numérico HLLC con velocidades de onda PVRS (Toro §10.5.2).
 * ``cfl_time_step``: paso temporal por condición CFL.
 
+Parte 2 (sub-tarea 1.2b): integrador temporal.
+
+* ``muscl_hancock_step``: un paso MUSCL-Hancock (Toro §14.4) con evolución de medio
+  paso en forma híbrida (caras reconstruidas en primitivas, evolucionadas en
+  conservativas con diferencias de flujo físico).
+* ``solve`` / ``solve_trajectory``: integración hasta ``T`` exacto, con contornos
+  ``"periodic"`` o ``"transmissive"``.
+
 Todas las funciones son puras y vectorizadas sobre arrays ``(3, M)`` (variable,
 posición). Gas ideal politrópico; magnitudes adimensionales.
 """
 
 from __future__ import annotations
 
+from typing import Literal
+
 import numpy as np
 
-from src.state import FloatArray, GasParams, primitive_to_conservative, sound_speed
+from src.state import (
+    FloatArray,
+    GasParams,
+    Grid,
+    SolverConfig,
+    conservative_to_primitive,
+    is_physical,
+    primitive_to_conservative,
+    sound_speed,
+    validate_state_shape,
+)
+
+BoundaryCondition = Literal["periodic", "transmissive"]
+MAX_STEPS: int = 1_000_000
 
 
 def physical_flux(W: FloatArray, gas: GasParams) -> FloatArray:
@@ -130,3 +153,121 @@ def cfl_time_step(W: FloatArray, dx: float, cfl: float, gas: GasParams) -> float
     if not (np.isfinite(dt) and dt > 0.0):
         raise ValueError(f"paso temporal no válido (s_max={s_max}); estado no físico")
     return dt
+
+
+# --- Parte 2: integrador MUSCL-Hancock -------------------------------------------
+
+def _add_ghost_cells(W: FloatArray, bc: BoundaryCondition, n: int = 2) -> FloatArray:
+    """Añade ``n`` celdas fantasma a cada lado: ``(3, N) -> (3, N + 2n)``.
+
+    ``"periodic"``: copia cíclica de los bordes opuestos. ``"transmissive"``: repite
+    la celda del borde (extrapolación de orden cero, gradiente nulo).
+    """
+    if bc == "periodic":
+        if W.shape[1] < n:
+            raise ValueError(f"periódico requiere al menos {n} celdas")
+        return np.concatenate([W[:, -n:], W, W[:, :n]], axis=1)
+    if bc == "transmissive":
+        return np.concatenate([np.repeat(W[:, :1], n, 1), W, np.repeat(W[:, -1:], n, 1)], 1)
+    raise ValueError(f"bc debe ser 'periodic' o 'transmissive', recibido {bc!r}")
+
+
+def muscl_hancock_step(
+    U: FloatArray, dt: float, dx: float, gas: GasParams, bc: BoundaryCondition
+) -> FloatArray:
+    """Un paso MUSCL-Hancock + HLLC: ``U^n (3, N) -> U^{n+1} (3, N)``.
+
+    1. Reconstrucción lineal minmod en primitivas sobre las celdas ``-1 ... N``.
+    2. Valores en caras ``W^{L,R}_i = W_i -/+ Delta_i / 2`` -> conservativas.
+    3. Medio paso: ``Ū^{L,R}_i = U^{L,R}_i + (dt / 2dx) [F(U^L_i) - F(U^R_i)]``.
+    4. HLLC en las ``N + 1`` caras con ``(Ū^R_i, Ū^L_{i+1})``.
+    5. Actualización conservativa ``U - (dt/dx) (F_{i+1/2} - F_{i-1/2})``.
+
+    La forma en diferencias de flujo hace que, en periódico, la suma de ``U`` sobre
+    las celdas se conserve exactamente (salvo redondeo).
+    """
+    W = _add_ghost_cells(conservative_to_primitive(U, gas), bc)  # (3, N+4)
+    delta = limited_slopes(W)                                    # celdas -1..N
+    W_c = W[:, 1:-1]
+    W_lo, W_hi = W_c - 0.5 * delta, W_c + 0.5 * delta            # caras izq./der.
+    half = 0.5 * dt / dx * (physical_flux(W_lo, gas) - physical_flux(W_hi, gas))
+    W_lo = conservative_to_primitive(primitive_to_conservative(W_lo, gas) + half, gas)
+    W_hi = conservative_to_primitive(primitive_to_conservative(W_hi, gas) + half, gas)
+    F = hllc_flux(W_hi[:, :-1], W_lo[:, 1:], gas)                # caras -1/2 .. N-1/2
+    return U - dt / dx * (F[:, 1:] - F[:, :-1])
+
+
+def _advance(
+    U: FloatArray, t0: float, t1: float, grid: Grid, gas: GasParams, cfl: float,
+    bc: BoundaryCondition,
+) -> FloatArray:
+    """Integra de ``t0`` a ``t1`` exactamente (el último paso se recorta).
+
+    Raises:
+        RuntimeError: estado no físico (``rho<=0``, ``p<=0`` o NaN) o más de
+            ``MAX_STEPS`` pasos.
+    """
+    t = t0
+    for _ in range(MAX_STEPS):
+        if t >= t1:
+            return U
+        dt = cfl_time_step(conservative_to_primitive(U, gas), grid.dx, cfl, gas)
+        last = dt >= t1 - t
+        if last:
+            dt = t1 - t
+        U = muscl_hancock_step(U, dt, grid.dx, gas, bc)
+        t = t1 if last else t + dt
+        if not is_physical(U, gas):
+            raise RuntimeError(f"estado no físico en t = {t:.6g}")
+    raise RuntimeError(f"superado MAX_STEPS = {MAX_STEPS} antes de t = {t1}")
+
+
+def _check_initial(U0: FloatArray, grid: Grid, gas: GasParams) -> None:
+    """Valida forma ``(3, grid.nx)`` y estado físico de la condición inicial."""
+    validate_state_shape(U0)
+    if U0.shape != (3, grid.nx):
+        raise ValueError(f"U0 debe tener forma (3, {grid.nx}), recibido {U0.shape}")
+    if not is_physical(U0, gas):
+        raise ValueError("U0 no es físico (rho>0, p>0, finito)")
+
+
+def solve(
+    U0: FloatArray, grid: Grid, gas: GasParams, cfg: SolverConfig,
+    bc: BoundaryCondition = "periodic",
+) -> FloatArray:
+    """Integra Euler 1D desde ``U0`` hasta ``cfg.t_final`` con MUSCL-Hancock + HLLC.
+
+    Args:
+        U0: conservativas iniciales ``(3, Nx)`` (medias de celda).
+        grid: malla uniforme (``dx``).
+        gas: parámetros del gas ideal.
+        cfg: ``cfl`` y ``t_final``.
+        bc: ``"periodic"`` (por defecto) o ``"transmissive"``.
+
+    Returns:
+        ``U(T)`` conservativas ``(3, Nx)``.
+    """
+    _check_initial(U0, grid, gas)
+    return _advance(np.asarray(U0, dtype=float), 0.0, cfg.t_final, grid, gas, cfg.cfl, bc)
+
+
+def solve_trajectory(
+    U0: FloatArray, grid: Grid, gas: GasParams, cfg: SolverConfig, n_steps: int,
+    bc: BoundaryCondition = "periodic",
+) -> FloatArray:
+    """Instantáneas en ``t_k = k T / n_steps``, ``k = 0 ... n_steps``.
+
+    Returns:
+        Trayectoria ``(n_steps + 1, 3, Nx)``; el índice 0 es ``U0``. El último
+        aproxima :func:`solve` dentro del error de truncamiento (no bit a bit: el
+        paso se recorta en cada ``t_k``). Es el formato de ``U_traj`` para E5.
+    """
+    if not (isinstance(n_steps, (int, np.integer)) and n_steps >= 1):
+        raise ValueError(f"n_steps debe ser un entero >= 1, recibido {n_steps}")
+    _check_initial(U0, grid, gas)
+    times = np.linspace(0.0, cfg.t_final, n_steps + 1)
+    traj = np.empty((n_steps + 1, *U0.shape))
+    traj[0] = U0
+    for k in range(n_steps):
+        traj[k + 1] = _advance(traj[k], times[k], times[k + 1], grid, gas, cfg.cfl, bc)
+    return traj

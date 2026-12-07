@@ -84,3 +84,20 @@ verificaciones y errores detectados.
   - Godunov de primer orden con HLLC en Sod (N=400, contornos transmisivos): `L1(rho) = 5.9e-3` frente al solver exacto;
   - `cfl_time_step` lanza `ValueError` con un estado que contiene NaN.
   - `pytest`: 65 passed (sin regresiones).
+
+### [2026-12-07] - Fase 1.2b: integrador MUSCL-Hancock + HLLC
+- **Prompt / Objetivo:** Completar `src/solvers/muscl_hllc.py` con el paso MUSCL-Hancock (medio paso híbrido, decisión 7), contornos periódicos y transmisivos, integración hasta `T` exacto y trayectorias para E5.
+- **Cambios producidos:** `src/solvers/muscl_hllc.py` (parte 2):
+  - `_add_ghost_cells`: 2 celdas fantasma, periódicas o transmisivas.
+  - `muscl_hancock_step`: minmod en primitivas → caras → medio paso conservativo con diferencias de `F` → HLLC en las N+1 caras → actualización conservativa.
+  - `_advance`: el último paso se recorta para caer exactamente en `t1`; comprueba `is_physical` tras cada paso y lanza `RuntimeError` si falla; tope de `MAX_STEPS`.
+  - `_check_initial`.
+  - `solve` y `solve_trajectory` (devuelve `(n_steps+1, 3, Nx)`).
+  - Ampliado el docstring del módulo.
+- **Verificación / Errores detectados:** comprobación manual en el intérprete, a la espera de los tests de la 1.2c:
+  - Sod transmisivo frente al solver exacto, `L1(rho)`: 5.8e-3, 3.2e-3, 1.8e-3 y 1.06e-3 con N=100, 200, 400 y 800 (orden ≈0.8, el esperado con discontinuidades). Con N=400 baja de 5.9e-3 (Godunov de primer orden, 1.2a) a 1.8e-3.
+  - Onda de entropía suave periódica (`u=1`, `p=1`, `T=1`, comparando medias de celda exactas): `L1(rho)` de 8.4e-3 a 5.2e-5 entre N=32 y 512, con órdenes observados 1.76, 1.83, 1.86 y 1.90, que tienden a 2. Es el comportamiento esperado de minmod, que recorta a primer orden en los extremos suaves.
+  - Conservación periódica (N=256, `T=0.5`, con choques): `|Δ∫U| / ∫|U|` ≤ 1.6e-16 en `rho`, `rho u` y `E`.
+  - **Error 4 (métrica de conservación mal planteada):** la primera comprobación normalizaba por `|∫U0|` y dio un error "relativo" de 1.29 en el momento. No era un fallo del solver: `∫rho u` inicial era ≈ −2e-17, así que el cociente no tenía sentido. Se detectó al ver que masa y energía salían bien y solo fallaba la variable de integral nula. Se resolvió normalizando por `∫|U|`, y así se hará en los tests de la 1.2c.
+  - Se corrigió la afirmación del docstring de que `solve_trajectory(...)[-1]` "coincide" con `solve`: difieren hasta 1.5e-2 cerca de los choques, porque los recortes en cada `t_k` cambian la secuencia de pasos. Son iguales solo dentro del error de truncamiento.
+  - `pytest`: 65 passed (sin regresiones).
