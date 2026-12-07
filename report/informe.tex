@@ -212,12 +212,166 @@ deriva en la predicción del FNO es atribuible a la red. Se cuantifica con
 % ================================================================ 3
 \section{Solvers numéricos de referencia}
 \label{sec:solvers}
-\pendiente{solver exacto de Riemann y esquema MUSCL--Hancock + HLLC (sub-tarea 1.7b)}
+La verdad terreno del proyecto procede de dos solvers implementados en
+\texttt{src/solvers/}: un solver exacto del problema de Riemann, que sirve de
+referencia analítica, y un esquema de volúmenes finitos de segundo orden, que
+genera los conjuntos de entrenamiento y prueba.
+
+\subsection{Solver exacto de Riemann}
+
+Siguiendo a Toro \cite[cap.~4]{toro2009}, la presión de la región estrella es
+la raíz de $f(p)=f_L(p)+f_R(p)+(u_R-u_L)$, donde $f_K$ conecta el estado $W_K$
+con la región estrella mediante la relación de Rankine--Hugoniot si $p>p_K$
+(choque) o la relación isentrópica si $p\le p_K$ (rarefacción). La raíz se
+obtiene por Newton--Raphson partiendo de la estimación linealizada PVRS, con
+criterio de parada relativo $10^{-12}$, y $u^*$ se deduce de $f_L$ y $f_R$. La
+solución se muestrea después, de forma vectorizada, en $\xi=(x-x_0)/t$,
+distinguiendo a cada lado del contacto entre estado inicial, región estrella y
+abanico de rarefacción. Los estados que generarían vacío,
+$u_R-u_L\ge 2(c_L+c_R)/(\gamma-1)$, se rechazan explícitamente.
+
+\subsection{Esquema MUSCL--Hancock con flujo HLLC}
+
+Las incógnitas son las medias de celda $U_i^n$ en una malla uniforme de $N_x$
+celdas de anchura $\Delta x$, actualizadas en forma conservativa,
+\begin{equation}
+  U_i^{n+1}=U_i^n-\frac{\Delta t}{\Delta x}\bigl(F_{i+1/2}-F_{i-1/2}\bigr),
+  \label{eq:fv}
+\end{equation}
+lo que garantiza que, en dominio periódico, la suma telescópica de flujos se
+anule y los totales se conserven a error de redondeo. El segundo orden se
+obtiene en tres pasos \cite[cap.~14]{toro2009}:
+\begin{enumerate}
+  \item \emph{Reconstrucción lineal limitada en variables primitivas},
+    $W_i\pm\frac12\Delta_i$ con
+    $\Delta_i=\operatorname{minmod}(W_i-W_{i-1},\,W_{i+1}-W_i)$. El limitador
+    anula la pendiente en extremos locales (esquema TVD) y mantiene los valores
+    en las caras entre los de las celdas vecinas, lo que preserva $\rho,p>0$
+    tras la reconstrucción.
+  \item \emph{Evolución de medio paso de Hancock} en forma conservativa:
+    $\bar U^{L,R}_i=U^{L,R}_i+\frac{\Delta t}{2\Delta x}\bigl[F(U^L_i)-F(U^R_i)\bigr]$,
+    que proporciona segundo orden en tiempo con un solo cálculo de flujos por paso.
+  \item \emph{Flujo HLLC} \cite[cap.~10]{toro2009} en cada cara a partir de
+    $(\bar U^R_i,\bar U^L_{i+1})$. Modela la solución del problema de Riemann
+    con tres ondas $S_L\le S^*\le S_R$; las velocidades extremas se estiman con
+    la presión PVRS, que acota por exceso las velocidades de señal. Al incluir
+    la onda de contacto, HLLC resuelve exactamente un contacto estacionario,
+    a diferencia de HLL.
+\end{enumerate}
+El paso temporal es $\Delta t=\mathrm{CFL}\,\Delta x/\max_i(|u_i|+c_i)$ con
+$\mathrm{CFL}=0{,}9$, y el último paso se recorta para alcanzar $T$ exactamente.
+Los contornos son periódicos (datos del FNO) o transmisivos (problemas de Toro),
+impuestos con dos celdas fantasma, y tras cada paso se comprueba que el estado
+sigue siendo admisible.
+
+\subsection{Verificación por pruebas automáticas}
+
+Ambos solvers se validan con 107 pruebas (\texttt{pytest}, 2,5\,s) diseñadas a
+partir de la física y no de la implementación: valores tabulados de Toro,
+Rankine--Hugoniot e invariantes de Riemann onda a onda, autosemejanza,
+invariancia galileana y de reflexión, conservación periódica con
+$|\Delta\!\int U|/\!\int|U|<10^{-14}$, positividad y contacto estacionario
+exacto. Para comprobar que las pruebas no son triviales se introdujeron errores
+deliberados en el código (signos, limitador, celdas fantasma, flujos): todos
+fueron detectados.
 
 % ================================================================ E1--E7
 \section{E1: verificación del solver}
 \label{sec:e1}
-\pendiente{sub-tarea 1.7b}
+
+\paragraph{Objetivo.} Un FNO entrenado con datos del solver solo puede ser tan
+fiable como esos datos. E1 cuantifica el error de MUSCL--Hancock + HLLC frente a
+soluciones exactas y su orden de convergencia en malla, distinguiendo entre
+soluciones discontinuas, como las que el FNO tendrá que aprender, y soluciones
+suaves, donde debe observarse el segundo orden nominal.
+
+\paragraph{Montaje.} Se usan los cinco problemas de Riemann de Toro
+\cite[tabla~4.1]{toro2009} en $[0,1]$ con contornos transmisivos
+(tabla~\ref{tab:toro}); la posición $x_0$ se eligió con el solver exacto para
+que ninguna onda alcance el contorno antes de $t$. El error se mide en norma
+$L^1$ discreta frente a las \emph{medias de celda} de la solución exacta
+(promedio de las conservativas en 32 subpuntos por celda), coherentes con lo
+que representa un esquema de volúmenes finitos, para
+$N_x\in\{100,200,400,800,1600\}$. El segundo orden se comprueba con una onda de
+entropía periódica $\rho=1+0{,}2\sin\bigl(2\pi(x-t)\bigr)$, $u=1$, $p=1$, hasta
+$t=1$, con $N_x$ de 32 a 1024.
+
+\begin{table}[h]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{2.5pt}
+  \begin{tabular}{@{}lccccrrr@{}}
+    \toprule
+    & $W_L=(\rho,u,p)_L$ & $W_R=(\rho,u,p)_R$ & $x_0$ & $t$
+    & \multicolumn{3}{c}{$\|e\|_{L^1}$ con $N_x=1600$ (orden medio)} \\
+    \cmidrule(l){6-8}
+    & & & & & \multicolumn{1}{c}{$\rho$} & \multicolumn{1}{c}{$u$} & \multicolumn{1}{c}{$p$} \\
+    \midrule
+    1 & $(1,\,0,\,1)$ & $(0{,}125,\,0,\,0{,}1)$ & 0,5 & 0,25
+      & \num{6.2e-4} (0,77) & \num{5.0e-4} (0,99) & \num{2.4e-4} (1,00) \\
+    2 & $(1,\,-2,\,0{,}4)$ & $(1,\,2,\,0{,}4)$ & 0,5 & 0,15
+      & \num{1.2e-3} (0,55) & \num{6.1e-3} (0,62) & \num{2.2e-4} (1,00) \\
+    3 & $(1,\,0,\,1000)$ & $(1,\,0,\,0{,}01)$ & 0,5 & 0,012
+      & \num{1.7e-2} (0,70) & \num{2.0e-2} (0,98) & \num{4.1e-1} (1,00) \\
+    4 & $(1,\,0,\,0{,}01)$ & $(1,\,0,\,100)$ & 0,4 & 0,035
+      & \num{1.7e-2} (0,70) & \num{6.1e-3} (1,05) & \num{4.1e-2} (1,02) \\
+    5 & $(6{,}00,\,19{,}60,\,460{,}9)^\dagger$ & $(5{,}99,\,-6{,}196,\,46{,}10)^\dagger$ & 0,4 & 0,035
+      & \num{6.8e-2} (0,64) & \num{1.3e-2} (0,89) & \num{1.9} (0,68) \\
+    \bottomrule
+  \end{tabular}
+  \caption{Problemas de Riemann de E1 y error $L^1$ de MUSCL--Hancock + HLLC en
+    la malla más fina (el test 1 es el tubo de Sod); entre paréntesis, la media de los órdenes observados entre
+    mallas consecutivas. $^\dagger$Redondeado en la tabla; el cálculo usa los
+    valores de Toro con seis cifras.}
+  \label{tab:toro}
+\end{table}
+
+\paragraph{Resultados.} La figura~\ref{fig:sod} compara el esquema con la
+solución exacta de Sod: la rarefacción se reproduce sin oscilaciones, el choque
+ocupa unas 2 celdas y el contacto unas 4--6. La figura~\ref{fig:conv} y la
+tabla~\ref{tab:toro} resumen la convergencia. En $u$ y $p$ el orden observado es
+$\approx 1$, mientras que en $\rho$ cae a 0,55--0,77. La diferencia es física:
+$u$ y $p$ son continuas a través del contacto, de modo que su error lo dominan
+el choque y la rarefacción (orden~1, el máximo posible en $L^1$ con
+discontinuidades), mientras que $\rho$ salta en el contacto, que el esquema
+esparce sin el efecto compresivo que mantiene estrechos los choques
+(orden $\approx 2/3$). Los casos más difíciles se explican igual: en el test~2, las
+dos rarefacciones dejan entre ellas una región casi vacía ($p^*\approx 0{,}002$)
+donde la velocidad, que se obtiene como $\rho u/\rho$ con $\rho$ pequeña, está
+mal condicionada y converge despacio (orden 0,62 en $u$); en el
+test~3, la capa de densidad tras el choque ($\rho\approx 6$, anchura $\approx
+0{,}02$) no se resuelve con mallas gruesas; y en el test~5, el choque izquierdo
+es casi estacionario y genera oscilaciones tras el choque, un fenómeno conocido
+de los choques lentos, que reduce el orden en $p$. En la onda suave el error
+pasa de \num{8.4e-3} ($N_x=32$) a \num{1.4e-5} ($N_x=1024$) y el orden crece de
+1,76 a 1,93, acercándose al 2 nominal (minmod lo reduce ligeramente en los
+extremos). En dominio periódico con choques formados, la deriva de
+$\int\rho$, $\int\rho u$ e $\int E$ no supera \num{2.2e-16}.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\textwidth]{e1_sod_profiles.pdf}
+  \caption{Tubo de choque de Sod en $t=0{,}25$: solución exacta (línea) frente a
+    MUSCL--Hancock + HLLC con $N_x=200$ (marcadores).}
+  \label{fig:sod}
+\end{figure}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.62\textwidth]{e1_convergence.pdf}
+  \caption{Error $L^1$ en $\rho$ frente a $N_x$: problemas de Toro (orden
+    $\lesssim 1$) y onda de entropía suave (orden $\to 2$).}
+  \label{fig:conv}
+\end{figure}
+
+\paragraph{Conclusión.} El solver conserva los totales a precisión de máquina,
+mantiene la positividad incluso cerca del vacío y converge con los órdenes
+teóricos, de modo que sus datos son una referencia fiable. Conviene retener una
+consecuencia para el resto del trabajo: con $N_x=256$, los choques de los datos
+ocupan $\sim$2 celdas y los contactos $\sim$4--6, así que el FNO aprenderá la
+solución \emph{numérica} del esquema, con su difusión, y no la exacta. Esta
+anchura finita condiciona cuántos modos de Fourier hacen falta (E3) y qué cabe
+esperar al evaluar en mallas más finas (E4).
 
 \section{E2: tamaño del conjunto de entrenamiento}
 \label{sec:e2}

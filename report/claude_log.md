@@ -211,3 +211,19 @@ verificaciones y errores detectados.
   - **Notas para fases posteriores:**
     - §1–2 ocupan ≈ 2.2 páginas frente a las ≈ 1.5 previstas; habrá que condensarlas en la Fase 5 si E2–E7 lo requieren.
     - La definición de `ε_cons` del enunciado (ec. 5 del informe) divide por `|∫q(x,0)|`, que puede ser ≈ 0 para `q = rho u` con datos periódicos (Errores 4–5). Hay que decidir la normalización antes de la Fase 4.
+
+### [2026-12-08] - Fase 1.7b: secciones de solvers (§3) y E1 (§4) del informe
+- **Prompt / Objetivo:** Redactar en `report/informe.tex` la descripción de los solvers de referencia y la sección completa de E1 (objetivo, montaje, resultados, discusión y conclusión).
+- **Cambios producidos:**
+  - `report/informe.tex`:
+    - §3.1 solver exacto (Newton + PVRS, muestreo, vacío).
+    - §3.2 MUSCL-Hancock + HLLC (forma conservativa, minmod en primitivas, medio paso híbrido, HLLC-PVRS, CFL, contornos).
+    - §3.3 verificación por tests y mutación.
+    - §4 E1: tabla de los problemas de Toro con el error L1 en N=1600 y el orden medio por variable; figuras `e1_sod_profiles` y `e1_convergence`; discusión y consecuencia para el FNO.
+  - `report/informe.pdf` (cuerpo: páginas 1–5, E1 termina en la página 5).
+- **Verificación / Errores detectados:**
+  - Los números de la tabla y del texto se extrajeron por script de `metrics.json`, no se copiaron de la conversación.
+  - Hallazgo para la discusión: el orden observado en `u` y `p` es ≈ 1 y en `rho` es 0.55–0.77. Se explica porque `u` y `p` son continuas a través del contacto y `rho` no.
+  - La tabla de Toro desbordaba el margen 160 pt; se compactó (`\footnotesize`, `\tabcolsep` de 2.5 pt, estados del test 5 redondeados en la tabla con nota) hasta 0 avisos. Dos intentos de edición por script (Python con escapes `\b` y `sed` con `\setlength`) no se aplicaron. Se detectó porque el aviso `Overfull` persistía, y se rehicieron con el editor.
+  - **Error 10 (explicación física incorrecta en el borrador):** la primera redacción atribuía el bajo orden del test 2 a que "la baja densidad amplifica el error relativo", pero E1 mide error L1 absoluto. Se detectó al releer el texto contra la métrica definida en el propio montaje. Se corrigió con el argumento correcto: en la región casi vacía, `u = rho u / rho` está mal condicionada, lo que cuadra con que el peor orden sea el de `u` (0.62). También se unificó la anchura del contacto (4–6 celdas).
+  - Compila sin avisos (`Overfull`/referencias); PDF reproducible (MD5 idéntico entre compilaciones); páginas revisadas visualmente.
