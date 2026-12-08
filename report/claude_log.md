@@ -492,3 +492,13 @@ verificaciones y errores detectados.
     - umbral de 0.3: **sobrevivió** en la primera versión de los tests. Se añadió el test del perfil suave pero empinado y ahora se detecta;
     - un umbral de 0.6 sigue sin detectarse. Se acepta: los tests fijan la separación física (razón ≈ 0.5 frente a ≈ 1), y el valor 0.8 dentro de ese hueco es una calibración que un test sólo podría copiar de la implementación.
   - **Error 13 (bucle infinito en `select_seeds`):** con la mutación "compresión invertida", el detector no aceptaba nunca y `select_seeds` buscaba semillas sin fin. La ejecución de las mutaciones se colgó más de 600 s con `generate.py` mutado en disco. Se detuvo la tarea, se restauró el archivo con `git checkout` (verificado con `git status`) y se repitieron las mutaciones con `timeout 90` y `pytest -x`. La causa de fondo es que `select_seeds` no tiene un límite de intentos. Se propone añadir un `max_tries` (cambio en `src/`, pendiente de aprobación).
+
+### [2026-12-09] - Fase 3.2c: límite de intentos en `select_seeds`
+- **Prompt / Objetivo:** Corregir la causa de fondo del Error 13. `select_seeds` podía quedarse en un bucle infinito si el detector no aceptaba ninguna semilla de la familia B.
+- **Cambios producidos:**
+  - `src/data/generate.py`: `select_seeds` tiene un nuevo parámetro `max_tries_per_sample = 100`. Si se agota, lanza un `RuntimeError` con la semilla, la muestra y la sugerencia de revisar los rangos o el detector. Con un rechazo de ~44 %, la probabilidad de agotarlo es de ~1e-36.
+  - `tests/test_generate.py`: nuevo test `test_select_seeds_fails_loudly_instead_of_hanging`, con `has_shock` sustituido por una función que siempre devuelve `False` y un límite de 5. Exige el error y exactamente 5 llamadas.
+- **Verificación / Errores detectados:**
+  - `pytest`: 167 passed.
+  - La mutación "compresión invertida", que antes colgaba la suite más de 600 s, ahora termina sin `-x` en unos 30 s con 4 tests fallando.
+  - Decisión del usuario para la 3.3: se acepta que los casos fuera de distribución sean configuraciones periódicas de tipo Sod, Lax y Shu-Osher, con interacción de ondas en `T = 0.2`. En un dominio periódico de longitud 1 es inevitable, porque dos problemas de Riemann necesitan unas 1.2 unidades sin interacción.

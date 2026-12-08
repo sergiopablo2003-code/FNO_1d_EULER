@@ -79,11 +79,18 @@ def has_shock(seed: int, family: Family, gas: GasParams, cfg: SolverConfig) -> b
 
 
 def select_seeds(n_samples: int, seed_start: int, gas: GasParams,
-                 cfg: SolverConfig) -> tuple[list[int], list[Family], dict[str, int]]:
+                 cfg: SolverConfig, max_tries_per_sample: int = 100,
+                 ) -> tuple[list[int], list[Family], dict[str, int]]:
     """Elige ``n_samples`` semillas, con las familias alternadas A, B, A, B, ...
 
     Las semillas se prueban en orden desde ``seed_start``. La familia B salta a
-    la siguiente semilla hasta encontrar una con choque.
+    la siguiente semilla hasta encontrar una con choque, como mucho
+    ``max_tries_per_sample`` veces seguidas. Con un rechazo de ~44 %, agotar el
+    límite tiene una probabilidad de ~1e-36. Si ocurre, indica que los rangos o
+    el detector están mal calibrados, y se lanza un error en vez de colgarse.
+
+    Raises:
+        RuntimeError: si una muestra de la familia B agota ``max_tries_per_sample``.
 
     Returns:
         ``(seeds, families, stats)``, donde ``stats`` cuenta las semillas
@@ -96,12 +103,16 @@ def select_seeds(n_samples: int, seed_start: int, gas: GasParams,
     for i in range(n_samples):
         family = FAMILIES[i % 2]
         if family == "smooth":
-            while True:
+            for _ in range(max_tries_per_sample):
                 tried += 1
                 if has_shock(candidate, family, gas, cfg):
                     break
                 rejected += 1
                 candidate += 1
+            else:
+                raise RuntimeError(
+                    f"familia B: {max_tries_per_sample} rechazos seguidos hasta la semilla "
+                    f"{candidate - 1} (muestra {i}); revisar los rangos de la familia o el detector")
         seeds.append(candidate)
         families.append(family)
         candidate += 1

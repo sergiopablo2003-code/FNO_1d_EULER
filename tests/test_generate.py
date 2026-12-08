@@ -120,6 +120,15 @@ def test_select_seeds_alternates_families_and_rejects_consistently() -> None:
     assert stats["smooth_tried"] == 3 + stats["smooth_rejected"]
 
 
+def test_select_seeds_fails_loudly_instead_of_hanging(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Si el detector no acepta nunca (rangos mal calibrados), error claro y no bucle infinito."""
+    calls = []
+    monkeypatch.setattr(gen, "has_shock", lambda seed, *a: calls.append(seed) or False)
+    with pytest.raises(RuntimeError, match="rechazos seguidos"):
+        gen.select_seeds(4, 0, GAS, CFG, max_tries_per_sample=5)
+    assert len(calls) == 5
+
+
 def test_train_and_test_seed_ranges_are_disjoint() -> None:
     assert gen.TEST_SEED_START - gen.TRAIN_SEED_START > 10 * 1000
 
