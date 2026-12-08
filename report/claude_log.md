@@ -502,3 +502,20 @@ verificaciones y errores detectados.
   - `pytest`: 167 passed.
   - La mutación "compresión invertida", que antes colgaba la suite más de 600 s, ahora termina sin `-x` en unos 30 s con 4 tests fallando.
   - Decisión del usuario para la 3.3: se acepta que los casos fuera de distribución sean configuraciones periódicas de tipo Sod, Lax y Shu-Osher, con interacción de ondas en `T = 0.2`. En un dominio periódico de longitud 1 es inevitable, porque dos problemas de Riemann necesitan unas 1.2 unidades sin interacción.
+
+### [2026-12-09] - Fase 3.3a: casos fuera de distribución (Sod, Lax, Shu-Osher periódicos)
+- **Prompt / Objetivo:** Implementar los casos OOD de E6 en el dominio periódico con `T = 0.2`, aceptando la interacción de ondas (decisión del usuario).
+- **Cambios producidos:**
+  - `src/data/ood.py` (nuevo):
+    - `OOD_NAMES`, `RIEMANN_OOD` y `SLAB`: Sod y Lax con el estado izquierdo clásico en `[0.25, 0.75)`.
+    - Shu-Osher reescalado `x_orig = 10x - 5`; `T = 0.2` equivale a `t = 2` (el canónico es 1.8).
+    - `ood_initial_condition`: medias de celda exactas. Sod y Lax reutilizan `riemann_cell_averages`; Shu-Osher usa la primitiva analítica a ambos lados del salto en `x = 0.1`.
+    - `generate_ood_case`: las mismas claves que el resto de conjuntos con `N = 1`, más `solver_times`, y un `meta` con la descripción y el aviso de interacción.
+- **Verificación / Errores detectados:**
+  - Medias de Shu-Osher frente a `scipy.integrate.quad`: coinciden a ~2e-14, incluida la celda cortada (j = 25).
+  - Solución en `Nx = 256`:
+    - conservación a ≤ 2.2e-16 en los tres casos;
+    - positividad: mínimos de `rho` 0.34, 0.19 y 0.70, y de `p` 0.30, 1.09 y 0.95 (Sod, Lax, Shu-Osher);
+    - `p_max` de 0.98, 3.8 y 7.4, frente a un máximo de 2 en los datos de entrenamiento.
+  - Corregida una fórmula del docstring de Shu-Osher que estaba mal escrita.
+  - `pytest`: 167 passed. Los tests van en la 3.3b.
