@@ -398,3 +398,32 @@ verificaciones y errores detectados.
     - tests del generador, del modelo y del entrenador en verde.
   - Un intento de editar el ROADMAP con un script de Python falló por escapes (`\a`, `\r` dentro de una cadena no cruda) y no se aplicó. Se detectó por el `AssertionError` y se rehízo con el editor. Es el mismo patrón que en la 2.4: las ediciones de texto con LaTeX se hacen con el editor, no con scripts.
   - Errores documentados en la bitácora hasta ahora: 12.
+
+### [2026-12-09] - Fase 3.1a: condiciones iniciales aleatorias de Euler (dos familias)
+- **Prompt / Objetivo:** Implementar el generador de condiciones iniciales periódicas de la familia A (Riemann múltiple) y de la familia B (perturbaciones suaves que forman choques), alineado por semilla entre resoluciones. Decisiones aprobadas para la Fase 3:
+  - `T = 0.2`;
+  - rangos de la familia A: `rho` y `p` log-uniformes en `[0.1, 2]`, `u` uniforme en `[-1, 1]`, de 2 a 4 saltos;
+  - B1: garantizar el choque con un detector y rechazo en el pipeline;
+  - casos fuera de distribución con incrustación periódica simétrica;
+  - generación lanzada desde `run_all.py`, con la clave `solver_times`.
+
+  Rama `feat/euler_dataset`.
+- **Cambios producidos:**
+  - `src/data/initial_conditions.py` (nuevo):
+    - `RiemannParams` y `SmoothParams`: parámetros continuos, independientes de la malla.
+    - `sample_riemann_params`: de 2 a 4 saltos con separación mínima de 0.1 (por rechazo).
+    - `sample_smooth_params`:
+      - fondo `rho0, p0` log-uniformes en `[0.5, 2]`, `u0` en `[-0.5, 0.5]`;
+      - modos `k = 1..4` con pesos de norma 1, de modo que `max|s| <= A`;
+      - amplitudes relativas de `rho` y `p` en `[0.1, 0.5]`, y de `u` en `[0.2, 0.8] c0`.
+    - `riemann_cell_averages`: medias de celda exactas mediante la primitiva lineal a trozos `F(x) = ∫U`.
+    - `smooth_cell_averages`: cuadratura de Gauss-Legendre de 4 puntos sobre las conservativas.
+    - `sample_initial_condition(seed, family, nx)`: comprueba `is_physical`.
+  - La positividad de la familia B está garantizada por construcción: `rho, p >= 0.5 W0`.
+- **Verificación / Errores detectados:**
+  - Comprobación rápida con 200 semillas por familia (sin tests formales, que van en la 3.1b):
+    - la media en bloques de 4 celdas de 1024 reproduce la malla de 256: exacta en la familia A y con error 2.7e-15 en la B;
+    - las integrales coinciden con un error de 8.9e-16;
+    - mínimos: `rho` 0.101 y `p` 0.100 en la familia A; 0.333 y 0.315 en la B;
+    - una celda cortada por un salto en `x = 0.35` da `0.5625 = (1 + 0.125)/2`.
+  - `pytest`: 137 passed.
