@@ -278,3 +278,20 @@ verificaciones y errores detectados.
     - condición de aliasing `<` en lugar de `<=`: 1 falla.
 
     El archivo original se restauró después de cada mutación.
+
+### [2026-12-08] - Fase 2.2a: FNO 1D normalizado, común a todo el proyecto
+- **Prompt / Objetivo:** Crear el envoltorio del FNO 1D, reutilizable para la difusión (`C = 1`) y para Euler (E2–E7, `C = 3`). La normalización va dentro del módulo (opción A, aprobada).
+- **Cambios producidos:**
+  - `src/models/fno1d.py` (nuevo):
+    - `FNO1dConfig` (inmutable): canales, `n_modes`, anchura y número de capas.
+    - `build_fno1d`: `neuralop.models.FNO` con embedding `grid` en `[0,1)` y sin relleno de dominio (el problema es periódico).
+    - `ChannelNormalizer`: `mean` y `std` de forma `(1, C, 1)` como `buffers`. No se entrenan, pero se guardan en el `state_dict` y siguen a `.to(device)`. Tiene un `std` mínimo `eps = 1e-6` y lanza excepción si se usa sin `fit`.
+    - `NormalizedFNO1d`: hace encode, FNO y decode, con normalizadores separados para la entrada y la salida. Entrada y salida en unidades físicas, para cualquier `Nx`. `forward_normalized` expone la salida normalizada, para la pérdida.
+- **Verificación / Errores detectados:**
+  - Se comprobó que el `grid` de `neuraloperator` 2.0 genera `x_j = j/Nx`, la misma malla que el generador de la 2.1a.
+  - Comprobación rápida:
+    - normalización: media 2e-9 y desviación 1.0 tras `encode`; el recorrido `encode`/`decode` tiene un error de 2.4e-7 (float32);
+    - formas correctas con `Nx` de 128, 512 y 1024, y con `C` de 1 y 3;
+    - las estadísticas están en el `state_dict` y no figuran entre los parámetros entrenables;
+    - el modelo de difusión tiene 198 209 parámetros.
+  - `pytest`: 122 passed. Los tests del modelo se escriben en la 2.2c, después del entrenador (2.2b).
