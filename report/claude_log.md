@@ -337,3 +337,28 @@ verificaciones y errores detectados.
     - **Resolución:** `NormalizedFNO1d.state_dict` elimina `_metadata`, que es redundante con `FNO1dConfig`. Los checkpoints contienen sólo tensores y se cargan en el modo seguro `weights_only=True`. Antes, por error, se intentó parchear sólo el test (cargando con `weights_only=False`); eso ocultaba el fallo y se descartó.
     - **Comprobación:** al quitar el arreglo, vuelven a fallar 2 tests.
   - `pytest`: 137 passed (122 anteriores + 15 nuevos), unos 15 s.
+
+### [2026-12-09] - Fase 2.3: Notebook 02, FNO explicado sobre la ecuación del calor
+- **Prompt / Objetivo:** Crear el notebook 02 explicado paso a paso para un lector sin conocimientos previos de FNO, con la teoría necesaria. Entrenar en `Nx = 128` y evaluar la superresolución en 256 y 512. Incluir el estudio de truncamiento de modos y guardar la figura de superresolución para el apéndice.
+- **Cambios producidos:**
+  - `notebooks/02_fno_juguete_difusion.ipynb` (nuevo, 9 secciones, ejecutado con salidas):
+    - qué es aprender un operador;
+    - la ecuación del calor y su solución espectral;
+    - el multiplicador de Fourier `m(k)` y el espectro de los datos;
+    - la arquitectura (elevación, capas de Fourier, proyección, embedding, normalización, convención de `n_modes`) y una demostración de la invarianza exacta de la capa espectral (5.96e-7);
+    - entrenamiento, superresolución, espectro del error y truncamiento;
+    - conclusiones y relación con Euler.
+
+    Se genera con un script de `nbformat` fuera del repositorio y se ejecuta con `nbconvert --execute`.
+  - `results/figures/fno_toy_superres.pdf`: (a) la misma red en tres mallas; (b) error de test frente a `Nx`.
+- **Verificación / Errores detectados:**
+  - **Resultados:**
+    - 1000 muestras de entrenamiento y 200 de test, 100 épocas, unos 5–7 min por modelo en CPU.
+    - Error L² relativo: 2.0873e-3 en 128, 2.0879e-3 en 256 y 2.0885e-3 en 512. La razón máxima es 1.0006, así que cumple el criterio de cierre (≤ 1.05).
+    - Error sin la media: unos 4.07e-3 en las tres mallas.
+  - **Truncamiento** (`n_modes` = 4, 8, 16, es decir `k_c` = 2, 4, 8): error de test 5.2e-2, 2.4e-2 y 2.1e-3. La pérdida se estanca en el mismo valor que el error de test, así que hay un suelo de error que impone la arquitectura.
+  - **Reproducibilidad:** dos ejecuciones completas dan métricas idénticas. Sólo cambian los tiempos.
+  - **Hallazgo 1 (convención de `neuraloperator`):** `n_modes = M` conserva `k = 0..M/2` (`M/2+1` pesos complejos, `spectral_convolution.py:399`), no `M` números de onda. Con `n_modes=16` se ve `k ≤ 8`. Hay que fijar cómo se interpretan los "8, 16, 32 modos" de E3 antes de la Fase 4.
+  - **Error 12 (interpretación física incorrecta en el notebook):** la primera versión decía que, por encima de `k_c`, el error era pequeño "porque la señal verdadera es casi nula". Al revisar la figura del espectro del error se vio una meseta de unos 1e-4 que llega a `k > 16`, donde la solución es exactamente cero. Ese error lo fabrica la red: armónicos de la GELU que ninguna capa espectral corrige. Se reescribió la interpretación, se ajustó el eje vertical (que bajaba a 1e-17 por el cero de máquina) y se volvió a ejecutar. También se corrigió una cifra del texto ("1.5–3 órdenes" pasó a "entre 1 orden en k=8 y más de 3 en k=0") tras leer la figura.
+  - `pytest`: 137 passed.
+  - Nota para la Fase 5: la figura del apéndice se genera desde el notebook. `run_all.py` deberá poder regenerarla.
