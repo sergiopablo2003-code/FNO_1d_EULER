@@ -381,3 +381,20 @@ verificaciones y errores detectados.
     2. La tabla de truncamiento pasó a estar junto a la figura, en un solo flotante, y las cifras de superresolución al texto: quedan exactamente 2 páginas (7 y 8).
   - Un intento de edición por script falló por un escape `\c` y no se aplicó. Se detectó por el `ValueError` y se rehízo con el editor.
   - Compila sin `Overfull`, `Underfull` ni referencias sin resolver. Los 2 avisos `h → ht` que quedan son de las figuras de E1 y ya existían (se comprobó compilando la versión anterior). El PDF es reproducible (MD5 idéntico entre compilaciones) y el cuerpo (páginas 1–6) no cambia.
+
+### [2026-12-09] - Fase 2.5: cierre de la Fase 2 y pull request
+- **Prompt / Objetivo:** Cerrar formalmente la Fase 2 en el ROADMAP y abrir la pull request de `feat/FNO_prot` hacia `main` (sin fusionarla).
+- **Cambios producidos:**
+  - `ROADMAP.md`:
+    - Fase 2 marcada `[COMPLETADA]`. La tarea 1 refleja los archivos reales: `src/data/diffusion.py`, `src/models/fno1d.py` y `src/training/trainer.py`.
+    - El criterio de cierre incluye el valor medido y los tres archivos de tests.
+    - En la Fase 4 se añade la decisión pendiente sobre cómo interpretar "8, 16 y 32 modos" en E3, por la convención `n_modes → k_c = M/2`.
+    - En la Fase 5 se añade que `run_all.py` debe regenerar `fno_toy_superres.pdf`.
+- **Verificación / Errores detectados:**
+  - `pytest`: 137 passed.
+  - Criterios de cierre de la Fase 2 cumplidos:
+    - superresolución estable: el error en 512 es 1.0006 veces el de 128;
+    - apéndice redactado, de 2 páginas;
+    - tests del generador, del modelo y del entrenador en verde.
+  - Un intento de editar el ROADMAP con un script de Python falló por escapes (`\a`, `\r` dentro de una cadena no cruda) y no se aplicó. Se detectó por el `AssertionError` y se rehízo con el editor. Es el mismo patrón que en la 2.4: las ediciones de texto con LaTeX se hacen con el editor, no con scripts.
+  - Errores documentados en la bitácora hasta ahora: 12.
