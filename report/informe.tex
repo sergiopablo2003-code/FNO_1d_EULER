@@ -423,6 +423,144 @@ esperar al evaluar en mallas más finas (E4).
 \appendix
 \section{Teoría del operador neuronal de Fourier}
 \label{app:fno}
-\pendiente{Fase 2}
+
+Este apéndice resume lo necesario para entender qué aprende un FNO y por qué
+puede evaluarse en mallas distintas de la de entrenamiento. Sigue
+\cite{li2021,kovachki2023} y se ilustra con el problema de juguete del
+cuaderno \texttt{notebooks/02\_fno\_juguete\_difusion.ipynb}.
+
+\subsection{Aprendizaje de operadores}
+
+Una red neuronal convencional aproxima una función entre vectores de dimensión
+fija, $\mathbb{R}^{N}\to\mathbb{R}^{N}$, ligada a una malla concreta. Muchos
+problemas físicos definen, en cambio, un \emph{operador} entre espacios de
+funciones. En este trabajo es el operador solución
+\begin{equation}
+  \mathcal{G}:\ \mathcal{A}\to\mathcal{U},\qquad U(\cdot,0)\longmapsto U(\cdot,T),
+\end{equation}
+que asocia a cada estado inicial periódico el estado en el instante $T$. Un
+\emph{operador neuronal} es una familia parametrizada
+$\mathcal{G}_\theta:\mathcal{A}\to\mathcal{U}$ cuyos parámetros $\theta$ no
+dependen de la discretización. La malla de $N_x$ puntos sólo sirve para
+representar las funciones de entrada y salida. Si $\mathcal{G}_\theta$ está
+bien definido en el continuo, el mismo $\theta$ puede evaluarse en cualquier
+$N_x$: es la \emph{invarianza de discretización} que estudia E4.
+
+\subsection{Arquitectura}
+
+El FNO compone tres etapas:
+\begin{equation}
+  \mathcal{G}_\theta = Q\circ \mathcal{L}_L\circ\cdots\circ\mathcal{L}_1\circ P .
+\end{equation}
+La \emph{elevación} $P$ es una aplicación lineal punto a punto que lleva los
+canales de entrada en cada $x$ (las variables físicas y la coordenada $x$) a
+$d_v$ canales latentes, $v_0(x)\in\mathbb{R}^{d_v}$. La \emph{proyección} $Q$,
+también punto a punto, devuelve los $d_v$ canales a las variables de salida.
+Entre ambas, cada \emph{capa de Fourier} actúa como
+\begin{equation}
+  v_{l+1}(x)=\sigma\bigl(W_l\,v_l(x)+(\mathcal{K}_l v_l)(x)\bigr),
+\end{equation}
+donde $W_l\in\mathbb{R}^{d_v\times d_v}$ es un término lineal local, $\sigma$
+una no linealidad (GELU) y $\mathcal{K}_l$ un operador integral \emph{global}.
+Si el núcleo es invariante por traslación,
+$(\mathcal{K}v)(x)=\int_0^1\kappa(x-y)\,v(y)\,\mathrm{d}y$, el teorema de
+convolución en el dominio periódico da
+\begin{equation}
+  \widehat{(\mathcal{K}v)}(k)=R_k\,\hat v(k),\qquad
+  (\mathcal{K}v)(x)=\sum_{|k|\le k_c} R_k\,\hat v(k)\,e^{2\pi i k x},
+\end{equation}
+con $R_k=\hat\kappa(k)\in\mathbb{C}^{d_v\times d_v}$. El FNO no parametriza el
+núcleo $\kappa$ en el espacio físico: aprende directamente las matrices $R_k$ de
+los modos $|k|\le k_c$ y anula el resto (\emph{truncamiento espectral}); con
+la FFT, cada capa cuesta $\mathcal{O}(d_v N_x\log N_x)$. Para datos reales, $R_{-k}=\overline{R_k}$, así que basta almacenar
+$k=0,\dots,k_c$. En la biblioteca \texttt{neuraloperator}, el parámetro
+\texttt{n\_modes}$\,=M$ corresponde a $k_c=M/2$: los ``8, 16 y 32 modos'' de
+E3 significan $k_c=4,8,16$. Añadir la coordenada $x$ como canal de entrada
+rompe la equivarianza por traslación, pero permite a la red representar
+dependencias en la posición.
+
+La no linealidad es imprescindible. Sin $\sigma$, la composición de capas sería
+un único multiplicador de Fourier lineal. Con $\sigma$, el FNO es un
+aproximador universal de operadores continuos entre espacios de funciones
+sobre conjuntos compactos \cite{kovachki2023}.
+
+\subsection{Truncamiento espectral e invarianza de discretización}
+
+Los pesos $R_k$ están indexados por el número de onda $k$, no por los puntos de
+la malla. Sea $v$ una función de banda limitada ($\hat v(k)=0$ para $|k|>K$)
+muestreada en $x_j=j/N_x$ con $N_x>2K$. Entonces la DFT normalizada
+$\frac{1}{N_x}\sum_j v(x_j)e^{-2\pi i k x_j}$ reproduce exactamente $\hat v(k)$
+para cualquier $N_x$. Por tanto $\mathcal{K}v$, evaluado en los nodos, es la
+misma función continua muestreada en mallas distintas. En el problema de
+juguete, la salida de una capa espectral para una entrada con $K=8$ coincide en
+$N_x=128$ y $N_x=512$ (submuestreada) hasta $6\times10^{-7}$, la precisión de
+\texttt{float32}.
+
+En la red completa la invarianza es sólo aproximada. $\sigma(v)$ deja de ser de
+banda limitada aunque $v$ lo sea, y en la malla gruesa los armónicos con
+$|k|>N_x/2$ se pliegan sobre modos bajos (\emph{aliasing}), de forma distinta
+para cada $N_x$. El mismo mecanismo hace que la red genere contenido espurio
+por encima de $k_c$, que ninguna capa espectral corrige: en el problema de
+juguete aparece como una meseta de error de $\sim10^{-4}$ en modos donde la
+solución exacta es nula.
+
+\subsection{Ilustración: la ecuación del calor}
+
+Para $\partial_t u=\nu\,\partial_{xx}u$ en $[0,1)$ periódico, el operador
+exacto es diagonal en Fourier: $\hat u(k,T)=e^{-\nu(2\pi k)^2T}\,\hat u(k,0)$.
+Es un caso ideal para entender el FNO, porque su arquitectura parametriza
+precisamente multiplicadores de Fourier. Se generaron condiciones iniciales
+aleatorias de banda limitada ($k\le16$, $|c_k|\sim(1+k)^{-1{,}5}$) con
+solución exacta, $\nu=0{,}01$ y $T=0{,}1$, de modo que el modo $k=8$ conserva
+el 8\,\% de su amplitud y el $k=12$ el 0,3\,\%. Se entrenó un FNO
+($d_v=64$, 4 capas, unos $2\times10^{5}$ parámetros) con 1000 pares en
+$N_x=128$ y se evaluó con 200 pares nuevos, sin reentrenar, en tres mallas
+(figura~\ref{fig:toy_superres}).
+
+\begin{figure}[htb]
+  \centering
+  \begin{minipage}[c]{0.66\textwidth}
+    \includegraphics[width=\textwidth]{fno_toy_superres.pdf}
+  \end{minipage}\hfill
+  \begin{minipage}[c]{0.3\textwidth}
+    \centering\small
+    \begin{tabular}{rcc}
+      \toprule
+      \texttt{n\_modes} & $k_c$ & error \\
+      \midrule
+      4  & 2 & \num{5.20e-2} \\
+      8  & 4 & \num{2.40e-2} \\
+      16 & 8 & \num{2.09e-3} \\
+      \bottomrule
+    \end{tabular}
+  \end{minipage}
+  \caption{FNO entrenado en $N_x=128$ sobre la ecuación del calor. (a)~Una
+    muestra de test: las predicciones en 128, 256 y 512 puntos coinciden con la
+    solución exacta. (b)~Error $L^2$ relativo medio en test (barras: una
+    desviación típica) frente a la malla de evaluación. Tabla: error de test en
+    $N_x=128$ según el número de modos conservados.}
+  \label{fig:toy_superres}
+\end{figure}
+
+El error relativo es \num{2.087e-3}, \num{2.088e-3} y \num{2.089e-3} en
+$N_x=128$, 256 y 512: en la malla más fina sólo crece un 0,06\,\%. El
+truncamiento, en cambio,
+impone un \emph{suelo de error}. Con $k_c=2$ o $4$ quedan modos con amplitud
+apreciable ($e^{-\nu(2\pi k)^2T}=0{,}70$ en $k=3$) que la red no puede
+amortiguar de forma selectiva, porque sólo los tratan las partes locales. La
+pérdida de entrenamiento se estanca en el mismo valor que el error de test:
+es un límite de la arquitectura, no de la optimización.
+
+\subsection{Consecuencias para las ecuaciones de Euler}
+
+El problema de juguete es favorable: su salida es suave y su espectro decae
+exponencialmente, así que unos pocos modos bastan. Una discontinuidad tiene un
+espectro que decae sólo como $|\hat u(k)|\sim 1/k$, así que siempre queda
+energía por encima de $k_c$. Cabe esperar dos efectos. (i)~Oscilaciones de tipo
+Gibbs junto a choques y contactos, cuya amplitud y anchura dependen de $k_c$:
+es el compromiso que mide E3. (ii)~Una invarianza de discretización menos
+limpia, porque ni los datos son de banda limitada ni la verdad terreno es la
+misma en todas las mallas: la anchura numérica del choque, de unas 2 celdas
+(sección~\ref{sec:e1}), se estrecha al refinar. Esto es lo que evalúa E4.
 
 \end{document}

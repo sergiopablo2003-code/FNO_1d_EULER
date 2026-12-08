@@ -362,3 +362,22 @@ verificaciones y errores detectados.
   - **Error 12 (interpretación física incorrecta en el notebook):** la primera versión decía que, por encima de `k_c`, el error era pequeño "porque la señal verdadera es casi nula". Al revisar la figura del espectro del error se vio una meseta de unos 1e-4 que llega a `k > 16`, donde la solución es exactamente cero. Ese error lo fabrica la red: armónicos de la GELU que ninguna capa espectral corrige. Se reescribió la interpretación, se ajustó el eje vertical (que bajaba a 1e-17 por el cero de máquina) y se volvió a ejecutar. También se corrigió una cifra del texto ("1.5–3 órdenes" pasó a "entre 1 orden en k=8 y más de 3 en k=0") tras leer la figura.
   - `pytest`: 137 passed.
   - Nota para la Fase 5: la figura del apéndice se genera desde el notebook. `run_all.py` deberá poder regenerarla.
+
+### [2026-12-09] - Fase 2.4: apéndice teórico del FNO en el informe
+- **Prompt / Objetivo:** Redactar el apéndice teórico del FNO en `report/informe.tex`, de 1.5 a 2 páginas, que no cuentan para el límite de 10.
+- **Cambios producidos:**
+  - `report/informe.tex`, Apéndice A, con 5 subsecciones:
+    - aprendizaje de operadores e invarianza de discretización;
+    - arquitectura: elevación `P`, capas de Fourier, el operador integral reducido a `R_k` por el teorema de convolución, la convención `n_modes = M → k_c = M/2` de `neuraloperator`, el papel de la no linealidad y la aproximación universal;
+    - por qué la invarianza es exacta en la capa espectral (DFT de funciones de banda limitada) y aproximada en la red (aliasing de la GELU, meseta de error de unos 1e-4);
+    - la ilustración con la ecuación del calor: la figura `fno_toy_superres.pdf` con la tabla de truncamiento al lado, y las cifras de superresolución;
+    - consecuencias para Euler (espectro `1/k`, Gibbs, motivación de E3 y E4).
+  - Usa las referencias `li2021` y `kovachki2023`, que ya estaban en la bibliografía.
+  - `report/informe.pdf` recompilado.
+- **Verificación / Errores detectados:**
+  - Las cifras del apéndice se copiaron de las salidas del notebook 02 ya ejecutado, no de memoria.
+  - La primera redacción ocupaba unas 2.3 páginas, por encima del máximo de 2 del ROADMAP. Se detectó revisando las páginas renderizadas. Se recortó en dos pasos:
+    1. Se quitaron dos frases accesorias y se redujo la figura: quedaban unas 2.2 páginas.
+    2. La tabla de truncamiento pasó a estar junto a la figura, en un solo flotante, y las cifras de superresolución al texto: quedan exactamente 2 páginas (7 y 8).
+  - Un intento de edición por script falló por un escape `\c` y no se aplicó. Se detectó por el `ValueError` y se rehízo con el editor.
+  - Compila sin `Overfull`, `Underfull` ni referencias sin resolver. Los 2 avisos `h → ht` que quedan son de las figuras de E1 y ya existían (se comprobó compilando la versión anterior). El PDF es reproducible (MD5 idéntico entre compilaciones) y el cuerpo (páginas 1–6) no cambia.
