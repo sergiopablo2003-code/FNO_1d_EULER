@@ -236,3 +236,20 @@ verificaciones y errores detectados.
   - `pytest`: 107 passed.
   - Criterios de cierre de la Fase 1 cumplidos: tests de los solvers en verde, conservación periódica ≤ 2.2e-16 y sección E1 redactada.
   - Errores documentados en la bitácora hasta ahora: 10.
+
+### [2026-12-08] - Fase 2.1a: generador analítico de difusión 1D periódica
+- **Prompt / Objetivo:** Implementar el generador de datos exactos para el problema de juguete del FNO (ecuación del calor periódica), antes de los tests (2.1b). Decisiones aprobadas: el generador va en `src/data/` y no en `fno1d.py`; `nu = 0.01`, `T = 0.1`, `k_max = 16`, `decay = 1.5`; pérdida L² relativa en la 2.2b.
+- **Cambios producidos:**
+  - `src/data/diffusion.py` (nuevo), funciones puras en NumPy:
+    - `sample_fourier_coefficients`: condiciones iniciales reales de banda limitada, con `|c_k| ~ (1+k)^(-decay)` y `c_0` real.
+    - `evaluate_on_grid`: evaluación exacta en `x_j = j/nx`; rechaza `nx <= 2 k_max` (aliasing).
+    - `heat_propagator`: aplica `exp(-nu (2 pi k)^2 t)` a cada modo.
+    - `make_diffusion_dataset`: devuelve las claves `U0`, `UT` `(N, 1, nx)`, `x` y `meta` (JSON).
+  - La verdad terreno se guarda como coeficientes, así que es exacta en cualquier malla y está alineada por semilla entre resoluciones.
+- **Verificación / Errores detectados:**
+  - Comprobación rápida, sin tests formales (van en la 2.1b):
+    - Los datasets con `nx = 128` y `nx = 512` submuestreado coinciden con un error de 1.8e-15.
+    - `rfft/nx` recupera `c_k` con un error de 1.1e-16.
+    - La media se conserva con un error de 8.9e-16.
+  - `pytest`: 107 passed (sin regresiones).
+  - Observación para la 2.3: el modo medio `c_0` (varianza 1) domina la norma. La razón `||u(T)||/||u(0)||` es 0.92 con el modo medio y 0.84 sin él. Una parte del error L² relativo la explica la identidad sobre `c_0`; conviene tenerlo en cuenta al interpretar los errores del notebook 02.
