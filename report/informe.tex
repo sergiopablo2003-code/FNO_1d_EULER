@@ -416,6 +416,12 @@ esperar al evaluar en mallas más finas (E4).
     K.~Bhattacharya, A.~Stuart, A.~Anandkumar, ``Neural operator: learning maps
     between function spaces with applications to PDEs'', \emph{J. Mach. Learn.
     Res.} 24 (2023) 1--97.
+  \bibitem{lax1954} P.~D. Lax, ``Weak solutions of nonlinear hyperbolic
+    equations and their numerical computation'', \emph{Comm. Pure Appl. Math.}
+    7 (1954) 159--193.
+  \bibitem{shu1989} C.-W. Shu, S.~Osher, ``Efficient implementation of
+    essentially non-oscillatory shock-capturing schemes, II'', \emph{J. Comput.
+    Phys.} 83 (1989) 32--78.
 \end{thebibliography}
 
 % ================================================================ Apéndice
@@ -562,5 +568,114 @@ es el compromiso que mide E3. (ii)~Una invarianza de discretización menos
 limpia, porque ni los datos son de banda limitada ni la verdad terreno es la
 misma en todas las mallas: la anchura numérica del choque, de unas 2 celdas
 (sección~\ref{sec:e1}), se estrecha al refinar. Esto es lo que evalúa E4.
+
+% ---------------------------------------------------------------- Apéndice B
+\section{Condiciones iniciales del conjunto de datos y casos fuera de distribución}
+\label{app:datos}
+
+El FNO sólo puede aprender lo que aparece en sus datos. Las condiciones
+iniciales se diseñaron con cinco requisitos:
+(i)~que las soluciones en $T$ contengan choques, que son el objeto del estudio;
+(ii)~que aparezcan los tres tipos de onda de Euler (choques, contactos y
+rarefacciones) con intensidades variadas;
+(iii)~que sean periódicas en $[0,1)$;
+(iv)~que tengan $\rho,p>0$ por construcción;
+(v)~que estén definidas en el continuo y no en una malla, para que E4 compare
+\emph{las mismas} funciones en 256, 512 y 1024 celdas.
+Cada condición inicial queda determinada por una semilla. Sus medias de celda
+se calculan de forma exacta: ponderando por fracción de celda en los saltos, o
+con cuadratura de Gauss--Legendre de 4 puntos en los tramos suaves. Los
+conjuntos alternan las dos familias (50\,\%/50\,\%) y las semillas de
+entrenamiento y de test son disjuntas. Todas las muestras se integran con
+MUSCL--Hancock + HLLC hasta $T=0{,}2$ con $\mathrm{CFL}=0{,}9$.
+
+\subsection{Familia A: problemas de Riemann múltiples}
+
+Son estados constantes a trozos con 2--4 saltos en posiciones aleatorias,
+separados al menos $0{,}1$, es decir, mesetas de 25 celdas o más en $N_x=256$.
+En cada tramo, $\rho$ y $p$ son log-uniformes en $[0{,}1,\,2]$ y $u$ es
+uniforme en $[-1,1]$. \emph{Por qué:}
+\begin{itemize}
+  \item El problema de Riemann es la solución elemental de los sistemas
+    hiperbólicos. Cada salto genera desde $t=0$ un abanico con choque,
+    contacto y rarefacción (o dos rarefacciones), y es la estructura sobre la
+    que se construyen los esquemas de volúmenes finitos \cite{toro2009}.
+  \item Varios saltos en un dominio periódico favorecen que las ondas
+    interaccionen antes de $T$, algo que un único problema de Riemann no ofrece.
+  \item La distribución log-uniforme reparte por igual las escalas. Los
+    cocientes entre estados vecinos llegan a 20, y con
+    $c=\sqrt{\gamma p/\rho}\in[0{,}26,\,5{,}3]$ y $|u|\le1$ hay saltos débiles
+    y fuertes, con flujo subsónico y supersónico.
+\end{itemize}
+
+\subsection{Familia B: perturbaciones suaves que forman choques}
+
+Un fondo uniforme ($\rho_0,p_0$ log-uniformes en $[0{,}5,\,2]$ y
+$u_0\in[-0{,}5,\,0{,}5]$) se perturba con modos $k=1,\dots,4$. Las amplitudes
+relativas de $\rho$ y $p$ están en $[0{,}1,\,0{,}5]$ y la de $u$ en
+$[0{,}2,\,0{,}8]\,c_0$. Los pesos están normalizados para que
+$\rho,p\ge0{,}5$ veces el fondo. \emph{Por qué:}
+\begin{itemize}
+  \item El choque se forma \emph{dinámicamente}, por el encorvamiento no
+    lineal de las características. Para una onda simple, el tiempo de rotura es
+    $t_b\approx\bigl[\tfrac{\gamma+1}{2}\,A_u\,2\pi k\bigr]^{-1}$, que con estas
+    amplitudes es menor que $T$ en buena parte de las muestras. Es el caso
+    difícil para un método espectral: una entrada suave y de banda limitada
+    debe producir una salida discontinua, con espectro $\sim1/k$.
+  \item Complementa a la familia A, cuyos choques ya están en la entrada. Así
+    el FNO no puede limitarse a ``trasladar'' discontinuidades existentes.
+  \item El requisito ``forman choques antes de $T$'' se \emph{comprueba}, no
+    sólo se espera. En un perfil suave, el salto de presión entre dos celdas se
+    reduce a la mitad al refinar de 256 a 512 celdas, y en un choque capturado
+    se mantiene. Se acepta la muestra si el cociente es $\ge0{,}8$ y el salto
+    en 256 celdas es $\ge0{,}1$. Se descarta cerca de la mitad de las semillas
+    candidatas.
+\end{itemize}
+
+\subsection{Casos fuera de distribución}
+
+Son tres problemas de referencia de la literatura, que plantean dificultades
+crecientes (tabla~\ref{tab:ood}).
+\begin{itemize}
+  \item \textbf{Sod} \cite{sod1978}: choque, contacto y rarefacción
+    moderados. Sus estados están \emph{dentro} de los rangos de la familia A,
+    así que sirve de control: un caso estructuralmente conocido con una
+    disposición concreta.
+  \item \textbf{Lax} \cite{lax1954}: choque y contacto más intensos y velocidad
+    inicial no nula. Su presión ($p=3{,}53$) supera el máximo visto en
+    entrenamiento ($p\le2$): prueba la extrapolación en amplitud.
+  \item \textbf{Shu--Osher} \cite{shu1989}: un choque fuerte entra en una onda
+    de entropía senoidal y genera estructura fina tras el choque. Tanto los
+    estados ($\rho=3{,}86$, $u=2{,}63$, $p=10{,}3$) como la estructura (interacción
+    choque--onda suave) están fuera de distribución.
+\end{itemize}
+Como el FNO aprende la aplicación $U(0)\mapsto U(T)$ en $[0,1)$ periódico con
+$T$ fijo, los casos se \emph{incrustan} en ese dominio. En Sod y Lax, el
+estado izquierdo clásico ocupa $[0{,}25,\,0{,}75)$, lo que da dos problemas de
+Riemann especulares. En un dominio de longitud 1 es inevitable que sus ondas
+interaccionen antes de $T=0{,}2$: en Sod, los dos choques se encuentran en
+$x=0$ hacia $t\approx0{,}14$. Shu--Osher se reescala de $[-5,5]$ a $[0,1)$; como
+$x$ se divide por 10 y $u$ no cambia, $T=0{,}2$ equivale a $t=2$ en sus unidades
+(el canónico es 1,8). En los tres casos, la verdad terreno es la del solver
+periódico en $N_x=256$, no la solución clásica con contornos abiertos.
+
+\begin{table}[htb]
+  \centering\small
+  \caption{Casos fuera de distribución incrustados en $[0,1)$ periódico.
+    Estados en primitivas $(\rho,u,p)$.}
+  \label{tab:ood}
+  \begin{tabular}{lll}
+    \toprule
+    Caso & Estado 1 & Estado 2 \\
+    \midrule
+    Sod       & $(1,\,0,\,1)$ en $[0{,}25,0{,}75)$
+              & $(0{,}125,\,0,\,0{,}1)$ fuera \\
+    Lax       & $(0{,}445,\,0{,}698,\,3{,}528)$ en $[0{,}25,0{,}75)$
+              & $(0{,}5,\,0,\,0{,}571)$ fuera \\
+    Shu--Osher & $(3{,}857,\,2{,}629,\,10{,}33)$ en $[0,\,0{,}1)$
+              & $(1+0{,}2\sin(50x-25),\,0,\,1)$ en $[0{,}1,\,1)$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
 
 \end{document}

@@ -519,3 +519,21 @@ verificaciones y errores detectados.
     - `p_max` de 0.98, 3.8 y 7.4, frente a un máximo de 2 en los datos de entrenamiento.
   - Corregida una fórmula del docstring de Shu-Osher que estaba mal escrita.
   - `pytest`: 167 passed. Los tests van en la 3.3b.
+
+### [2026-12-09] - Fase 3.3c: apéndice B del informe (familias de condiciones iniciales y casos OOD)
+- **Prompt / Objetivo:** Añadir al apéndice del informe un apartado claro y conciso que explique las familias de condiciones iniciales de entrenamiento y los casos OOD, y por qué se eligieron (petición del usuario junto con la 3.3a).
+- **Cambios producidos:**
+  - `report/informe.tex`, nuevo Apéndice B, de unas 1.5 páginas (páginas 9–10):
+    - los cinco requisitos del diseño: choques en `T`, los tres tipos de onda, periodicidad, positividad por construcción y definición en el continuo para E4;
+    - aspectos comunes: medias exactas, alternancia 50/50, semillas disjuntas, `T = 0.2` y `CFL = 0.9`;
+    - B.1, familia A, con su justificación: el problema de Riemann como solución elemental, la interacción entre ondas, y el reparto log-uniforme de escalas con `c ∈ [0.26, 5.3]`;
+    - B.2, familia B: la formación dinámica del choque y su tiempo de rotura, el caso difícil para un método espectral (espectro `1/k`), la complementariedad con la familia A y el detector por refinamiento;
+    - B.3, casos OOD: Sod como caso de control dentro de los rangos, Lax como extrapolación en amplitud y Shu-Osher fuera de distribución en estados y en estructura; la incrustación periódica, la interacción inevitable y la equivalencia de tiempos; tabla `tab:ood`.
+  - Bibliografía: `lax1954` y `shu1989`.
+  - `report/informe.pdf` recompilado (12 páginas en total; el cuerpo, en las páginas 1–6, no cambia).
+- **Verificación / Errores detectados:**
+  - Al releer el texto renderizado se corrigieron dos afirmaciones:
+    - "varios saltos *obligan* a que las ondas interaccionen" no está garantizado (depende de posiciones y velocidades) y pasó a "favorecen";
+    - en Shu-Osher se añadió que `u = 2.63` también se sale del rango de entrenamiento (`|u| <= 1`).
+  - La cifra "se descarta cerca de la mitad" procede de la exploración de la 3.2a (44 %). La tasa definitiva se medirá al generar los datos en la 3.5.
+  - Compila sin `Overfull`, `Underfull` ni referencias sin resolver (sólo quedan los 2 avisos `h → ht` de E1, que ya existían). El PDF es reproducible (MD5 idéntico).
