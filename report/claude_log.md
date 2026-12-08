@@ -295,3 +295,18 @@ verificaciones y errores detectados.
     - las estadísticas están en el `state_dict` y no figuran entre los parámetros entrenables;
     - el modelo de difusión tiene 198 209 parámetros.
   - `pytest`: 122 passed. Los tests del modelo se escriben en la 2.2c, después del entrenador (2.2b).
+
+### [2026-12-08] - Fase 2.2b: entrenador y evaluador del FNO normalizado
+- **Prompt / Objetivo:** Crear un entrenador mínimo y reutilizable para la difusión y para E2–E7. La pérdida se calcula en el espacio normalizado (opción A, aprobada) y la evaluación en unidades físicas.
+- **Cambios producidos:**
+  - `src/training/trainer.py` (nuevo):
+    - `TrainConfig`: Adam, `CosineAnnealingLR`, semilla y dispositivo.
+    - `relative_l2`: error L² relativo por muestra, sobre canales y malla, escrito a mano para que sea auditable.
+    - `train_model`: ajusta los normalizadores sólo con los datos de entrenamiento y entrena con la pérdida en el espacio normalizado. Devuelve el historial por época, `train_time_s` (para E7) y `n_params`.
+    - `evaluate_model`: inferencia muestra a muestra en unidades físicas. Devuelve `U_pred`, `rel_l2` por muestra con su media y desviación, e `inference_times`, como en `predictions.npz`. Sincroniza CUDA antes de medir tiempos en GPU.
+- **Verificación / Errores detectados:**
+  - Entrenamiento de prueba en CPU: 200 muestras, `Nx = 128`, 30 épocas, `hidden = 32`, `n_modes = 16`, unos 11 s.
+    - La pérdida baja de 1.00 a 0.052.
+    - Error L² relativo físico en test: 0.0625 con `Nx` = 128, 256 y 512. Hay superresolución estable sin reentrenar, pero sin ajustar el modelo.
+    - Inferencia: unos 5 ms por muestra.
+  - `pytest`: 122 passed. Los tests del modelo y del entrenador se escriben en la 2.2c.
