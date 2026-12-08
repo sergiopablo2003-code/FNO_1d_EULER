@@ -427,3 +427,30 @@ verificaciones y errores detectados.
     - mínimos: `rho` 0.101 y `p` 0.100 en la familia A; 0.333 y 0.315 en la B;
     - una celda cortada por un salto en `x = 0.35` da `0.5625 = (1 + 0.125)/2`.
   - `pytest`: 137 passed.
+
+### [2026-12-09] - Fase 3.1b: tests de las condiciones iniciales de Euler
+- **Prompt / Objetivo:** Escribir los tests de `src/data/initial_conditions.py` a partir de la especificación.
+- **Cambios producidos:**
+  - `tests/test_initial_conditions.py` (nuevo, 14 tests), todos con datos en memoria:
+    - celda cortada `theta U_L + (1-theta) U_R` y continuación periódica del último tramo;
+    - un salto en una arista no produce celdas mezcladas;
+    - la integral total es `Σ U_s · longitud_s`, también con `nx = 37`;
+    - las medias de la familia B coinciden con `scipy.integrate.quad` a 1e-12;
+    - la masa de un modo único es exactamente `rho0`;
+    - alineación 1024 → 512 → 256 en ambas familias;
+    - rangos, número de saltos `{2, 3, 4}`, separación mínima y media de `log rho` frente a la teórica (4 errores estándar);
+    - cotas `rho, p >= 0.5 W0` en la familia B;
+    - positividad en 300 semillas por familia;
+    - reproducibilidad y error con una familia desconocida.
+- **Verificación / Errores detectados:**
+  - `pytest`: 151 passed (137 anteriores + 14 nuevos).
+  - Test de mutación: se metieron 7 fallos, uno cada vez, y todos los detectó al menos un test:
+    - tramo periódico con el primer estado en lugar del último: 2 tests fallan;
+    - factor `nx` erróneo: 3;
+    - nodos de cuadratura mal escalados: 2;
+    - orden de celdas invertido: 1;
+    - sin separación mínima: 1;
+    - pesos sin normalizar: 3;
+    - `rho` uniforme en lugar de log-uniforme: 1.
+
+    El archivo original se restauró tras cada mutación (se comprobó con `git status`).
