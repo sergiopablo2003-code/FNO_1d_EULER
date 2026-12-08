@@ -454,3 +454,22 @@ verificaciones y errores detectados.
     - `rho` uniforme en lugar de log-uniforme: 1.
 
     El archivo original se restauró tras cada mutación (se comprobó con `git status`).
+
+### [2026-12-09] - Fase 3.2a: pipeline de generación del dataset de Euler
+- **Prompt / Objetivo:** Implementar las funciones del pipeline de generación: detector de choques, selección de semillas con rechazo en la familia B (umbral de 0.8, aprobado), resolución, trayectorias para E5, tiempos para E7 y guardado en `.npz`.
+- **Cambios producidos:**
+  - `src/data/generate.py` (nuevo):
+    - `shock_sensor`: mayor salto relativo de presión entre dos celdas, donde hay compresión.
+    - `has_shock`: criterio de refinamiento; hay choque si `sensor(512)/sensor(256) >= 0.8` y `sensor(256) >= 0.1`.
+    - `select_seeds`: familias alternadas 50/50, rechazo en la familia B y estadísticas de rechazo. Semillas de entrenamiento desde 0 y de test desde 1 000 000.
+    - `generate_split`: claves estándar más `seeds` (alineación para E4) y `solver_times` (sólo `solve`, sin la trayectoria, para E7); `meta` en JSON con los parámetros del detector y del solver.
+    - `save_npz`: guarda comprimido.
+  - Decisión de diseño previa, tomada con datos: en una exploración de 40 semillas de la familia B, la razón `sensor(512)/sensor(256)` es bimodal, ≈ 0.50 en las suaves y 0.95–1.1 en las que tienen choque. La producción de entropía no separaba los dos grupos y se descartó como detector.
+- **Verificación / Errores detectados:**
+  - Comprobación rápida:
+    - rechazo del 44 % en la familia B (16 de 36 semillas), con 40 muestras seleccionadas en 7 s;
+    - claves, formas y tipos correctos;
+    - el `.npz` se lee sin `allow_pickle`;
+    - conservación de los totales a 1.1e-16.
+  - **Hallazgo para E5:** la última instantánea de `U_traj` no coincide con `UT` bit a bit, porque `solve_trajectory` recorta el paso en cada instante. La diferencia es un L² relativo de entre 8e-5 y 5.5e-4, localizada en las celdas de choques y contactos (un desfase de una fracción de celda). Es un orden de magnitud menor que el error esperable del FNO. En E5 conviene comparar ambos esquemas contra el mismo `UT`.
+  - `pytest`: 151 passed. Los tests del pipeline van en la 3.2b.
