@@ -310,3 +310,30 @@ verificaciones y errores detectados.
     - Error L² relativo físico en test: 0.0625 con `Nx` = 128, 256 y 512. Hay superresolución estable sin reentrenar, pero sin ajustar el modelo.
     - Inferencia: unos 5 ms por muestra.
   - `pytest`: 122 passed. Los tests del modelo y del entrenador se escriben en la 2.2c.
+
+### [2026-12-08] - Fase 2.2c: tests del FNO normalizado y del entrenador
+- **Prompt / Objetivo:** Escribir los tests de `src/models/fno1d.py` y de `src/training/trainer.py`, y corregir el fallo de los checkpoints que detectaron (arreglo aprobado por el usuario).
+- **Cambios producidos:**
+  - `tests/test_fno1d.py` (nuevo, 9 tests):
+    - el normalizador estandariza canales de escalas muy distintas y es invertible;
+    - un canal constante usa el `σ` mínimo sin producir `NaN`;
+    - errores si se usa sin ajustar o con formas incorrectas;
+    - las estadísticas son `buffers` y el checkpoint se recupera bit a bit con `weights_only=True`;
+    - invarianza de discretización exacta de la `SpectralConv` con entrada de banda limitada (128 frente a 512, error < 1e-6);
+    - invarianza aproximada del modelo completo (medida 4e-5, cota 1e-3), que no es exacta por el aliasing de la GELU;
+    - formas correctas con `C` de 1 y 3 y `Nx` de 64, 256 y 1024.
+  - `tests/test_trainer.py` (nuevo, 6 tests):
+    - casos analíticos de `relative_l2` y su promedio por muestra;
+    - sobreajuste de 8 muestras (la pérdida cae más de 10 veces);
+    - reproducibilidad exacta con la misma semilla;
+    - sin fuga de información (estadísticas iguales a las del entrenamiento y sin cambios tras evaluar);
+    - formato de `evaluate_model` y `rel_l2` comparado con un cálculo independiente en NumPy.
+  - `src/models/fno1d.py`: `NormalizedFNO1d.state_dict` descarta `_metadata`.
+- **Verificación / Errores detectados:**
+  - **Error 11 (checkpoints del modelo imposibles de recargar):**
+    - **Síntoma:** el test de persistencia falló dos veces. Primero, `torch.load` con `weights_only=True` rechazaba el checkpoint. Después, `load_state_dict` daba `Unexpected key(s): "_metadata"`.
+    - **Causa:** `neuralop/models/base_model.py:103-108` sobrescribe `state_dict` y escribe `_metadata` en la raíz del diccionario compartido aunque el `FNO` sea un submódulo. Esa entrada es un dict con los kwargs del constructor, incluida la función GELU.
+    - **Consecuencia evitada:** sin el arreglo, ningún checkpoint de `NormalizedFNO1d` se podría recargar, lo que habría afectado a E4–E7.
+    - **Resolución:** `NormalizedFNO1d.state_dict` elimina `_metadata`, que es redundante con `FNO1dConfig`. Los checkpoints contienen sólo tensores y se cargan en el modo seguro `weights_only=True`. Antes, por error, se intentó parchear sólo el test (cargando con `weights_only=False`); eso ocultaba el fallo y se descartó.
+    - **Comprobación:** al quitar el arreglo, vuelven a fallar 2 tests.
+  - `pytest`: 137 passed (122 anteriores + 15 nuevos), unos 15 s.

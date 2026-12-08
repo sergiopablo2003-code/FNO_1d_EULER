@@ -140,6 +140,21 @@ class NormalizedFNO1d(nn.Module):
         self.in_norm.fit(inputs)
         self.out_norm.fit(targets)
 
+    def state_dict(self, *args, **kwargs) -> dict[str, torch.Tensor]:  # type: ignore[override]
+        """``state_dict`` con sólo tensores (pesos y estadísticas de normalización).
+
+        El ``FNO`` de ``neuraloperator`` escribe una clave ``_metadata`` (dict con
+        los argumentos del constructor, incluida la función GELU) en la RAÍZ del
+        diccionario, aunque sea un submódulo. Así el ``load_state_dict`` de este
+        módulo la rechaza como clave inesperada y el checkpoint exige
+        ``weights_only=False``. La arquitectura ya queda en ``FNO1dConfig``, de
+        modo que esa entrada se descarta. Resultado: checkpoints que se cargan
+        con ``torch.load(..., weights_only=True)``.
+        """
+        state = super().state_dict(*args, **kwargs)
+        state.pop("_metadata", None)
+        return state
+
     def forward_normalized(self, u: torch.Tensor) -> torch.Tensor:
         """Predicción en el espacio normalizado de salida (útil para la pérdida)."""
         return self.fno(self.in_norm.encode(u))
