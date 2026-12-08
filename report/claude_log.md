@@ -253,3 +253,28 @@ verificaciones y errores detectados.
     - La media se conserva con un error de 8.9e-16.
   - `pytest`: 107 passed (sin regresiones).
   - Observación para la 2.3: el modo medio `c_0` (varianza 1) domina la norma. La razón `||u(T)||/||u(0)||` es 0.92 con el modo medio y 0.84 sin él. Una parte del error L² relativo la explica la identidad sobre `c_0`; conviene tenerlo en cuenta al interpretar los errores del notebook 02.
+
+### [2026-12-08] - Fase 2.1b: tests físicos del generador de difusión
+- **Prompt / Objetivo:** Escribir los tests del generador `src/data/diffusion.py` a partir de la especificación de la ecuación del calor periódica. El usuario pide además que el `fno1d` de la 2.2a se diseñe para reutilizarlo en Euler (E2–E7). Se hará configurable en canales y modos, y la normalización por canal se propondrá en el micro-plan de la 2.2a.
+- **Cambios producidos:**
+  - `tests/test_diffusion.py` (nuevo, 15 tests), todos con datos en memoria:
+    - solución analítica de un solo modo (`m = 0, 1, 5, 16`);
+    - validación cruzada frente a una integración RK4 pseudoespectral independiente (1000 pasos);
+    - conservación de la media a 1e-14;
+    - norma L² y energía modal no crecientes;
+    - semigrupo `S(t2)S(t1) = S(t1+t2)` y límites identidad (`nu = 0`, `t = 0`);
+    - límite `t → ∞` igual a `c_0`;
+    - alineación por semilla entre 128, 256 y 512;
+    - espectro de banda limitada y `c_0` real;
+    - errores por aliasing y parámetros inválidos;
+    - contrato del dataset.
+- **Verificación / Errores detectados:**
+  - `pytest`: 122 passed (107 anteriores + 15 nuevos).
+  - Test de mutación: se metieron 5 fallos en el generador, uno cada vez, y todos los detectó al menos un test:
+    - `(pi k)^2` en lugar de `(2 pi k)^2`: 5 tests fallan;
+    - sin el factor 2 de la serie real: 4 fallan;
+    - `nu/2`: 4 fallan;
+    - `c_0` complejo: 1 falla;
+    - condición de aliasing `<` en lugar de `<=`: 1 falla.
+
+    El archivo original se restauró después de cada mutación.
