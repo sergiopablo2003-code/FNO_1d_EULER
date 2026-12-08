@@ -473,3 +473,22 @@ verificaciones y errores detectados.
     - conservación de los totales a 1.1e-16.
   - **Hallazgo para E5:** la última instantánea de `U_traj` no coincide con `UT` bit a bit, porque `solve_trajectory` recorta el paso en cada instante. La diferencia es un L² relativo de entre 8e-5 y 5.5e-4, localizada en las celdas de choques y contactos (un desfase de una fracción de celda). Es un orden de magnitud menor que el error esperable del FNO. En E5 conviene comparar ambos esquemas contra el mismo `UT`.
   - `pytest`: 151 passed. Los tests del pipeline van en la 3.2b.
+
+### [2026-12-09] - Fase 3.2b: tests del pipeline de generación
+- **Prompt / Objetivo:** Escribir los tests de `src/data/generate.py`.
+- **Cambios producidos:**
+  - `tests/test_generate.py` (nuevo, 15 tests, unos 3 s):
+    - sensor en saltos de presión compresivos (vale 1) y expansivos (vale 0); sin compresión vale 0;
+    - en un perfil suave, el sensor se reduce a la mitad al refinar;
+    - detector con condiciones iniciales sustituidas mediante `monkeypatch`: una onda con `t_b ≈ 0.08` da choque; una onda débil con `t_b ≈ 13` no; un perfil suave pero empinado (sensor 0.18 y razón 0.5) se rechaza;
+    - `select_seeds`: alternancia de familias, rechazos iguales a los huecos entre semillas, cada semilla aceptada de la familia B cumple `has_shock`, rangos de entrenamiento y test disjuntos;
+    - en el conjunto generado: conservación de `∫rho`, `∫rho u` y `∫E` a 1e-13 en `UT` y en toda `U_traj`, y positividad;
+    - formato del conjunto, alineación 64 → 32 y errores por longitudes distintas;
+    - guardado y lectura de `.npz` sin `allow_pickle`.
+- **Verificación / Errores detectados:**
+  - `pytest`: 166 passed.
+  - Test de mutación con 7 fallos:
+    - compresión invertida, sin filtro de compresión, sin alternar familias, rechazos no contados, `x` en nodos y `T` equivocado: todos detectados;
+    - umbral de 0.3: **sobrevivió** en la primera versión de los tests. Se añadió el test del perfil suave pero empinado y ahora se detecta;
+    - un umbral de 0.6 sigue sin detectarse. Se acepta: los tests fijan la separación física (razón ≈ 0.5 frente a ≈ 1), y el valor 0.8 dentro de ese hueco es una calibración que un test sólo podría copiar de la implementación.
+  - **Error 13 (bucle infinito en `select_seeds`):** con la mutación "compresión invertida", el detector no aceptaba nunca y `select_seeds` buscaba semillas sin fin. La ejecución de las mutaciones se colgó más de 600 s con `generate.py` mutado en disco. Se detuvo la tarea, se restauró el archivo con `git checkout` (verificado con `git status`) y se repitieron las mutaciones con `timeout 90` y `pytest -x`. La causa de fondo es que `select_seeds` no tiene un límite de intentos. Se propone añadir un `max_tries` (cambio en `src/`, pendiente de aprobación).
