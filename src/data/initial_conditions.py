@@ -9,8 +9,11 @@ cualquier ``Nx``. Así, la misma semilla define la misma función en 256, 512 y
 * **Familia A (``"riemann"``)**: problemas de Riemann múltiples. Hay de 2 a 4
   saltos en posiciones aleatorias de ``[0, 1)`` periódico (con al menos 2,
   porque el dominio es periódico), separados al menos ``MIN_GAP``. Cada tramo
-  tiene un estado constante: ``rho`` y ``p`` log-uniformes en ``[0.1, 2]`` y
-  ``u`` uniforme en ``[-1, 1]``. Las medias de celda son **exactas**: cada
+  tiene un estado constante: ``rho`` log-uniforme en ``[0.1, 2]``, ``p``
+  log-uniforme en ``[0.05, 2]`` y ``u`` uniforme en ``[-1, 1]``. El rango de
+  ``p`` se amplió desde ``[0.1, 2]`` para que al menos un 5 % de los choques
+  iniciales tenga ``M > 2.5`` (Fase 3.5); su máximo sigue en 2, así que Lax y
+  Shu-Osher quedan fuera de distribución en presión. Las medias de celda son **exactas**: cada
   celda cortada por un salto se pondera por la fracción a cada lado.
 * **Familia B (``"smooth"``)**: un estado de fondo más perturbaciones
   periódicas con modos ``k = 1..4``. Las amplitudes son grandes (``u`` hasta
@@ -38,7 +41,7 @@ Family = Literal["riemann", "smooth"]
 N_JUMPS_RANGE: tuple[int, int] = (2, 4)
 MIN_GAP: float = 0.1              # separación mínima entre saltos (en distancia periódica)
 RHO_RANGE: tuple[float, float] = (0.1, 2.0)   # log-uniforme
-P_RANGE: tuple[float, float] = (0.1, 2.0)     # log-uniforme
+P_RANGE: tuple[float, float] = (0.05, 2.0)    # log-uniforme (ampliado en la Fase 3.5)
 U_RANGE: tuple[float, float] = (-1.0, 1.0)    # uniforme
 
 # --- Rangos de la familia B (suave) -------------------------------------------

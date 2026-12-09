@@ -618,3 +618,20 @@ verificaciones y errores detectados.
     - `p` en `[0.05, 2]`: 11.4 %;
     - `p` en `[0.1, 5]`: 10.5 %;
     - `u` en `[-1.5, 1.5]`: 7.3 %.
+
+### [2026-12-09] - Fase 3.5b: rango de presión de la familia A ampliado y dataset regenerado
+- **Prompt / Objetivo:** Resolver el incumplimiento del criterio `M > 2.5` (≥ 5 %) con la opción 1 aprobada por el usuario: ampliar el rango de `p` de la familia A a `[0.05, 2]` y regenerar el dataset.
+- **Cambios producidos:**
+  - `src/data/initial_conditions.py`: `P_RANGE` pasa de `(0.1, 2.0)` a `(0.05, 2.0)`, y el docstring explica el motivo. El máximo sigue en `p <= 2`, así que Lax (`p = 3.5`) y Shu-Osher (`p = 10.3`) siguen fuera de distribución en presión.
+  - `report/informe.tex`, Apéndice B.1: el rango de `p`, los cocientes de hasta 40 en `p`, `c ∈ [0.19, 5.3]` y la justificación de la ampliación. El PDF se recompiló.
+  - `data/` regenerado con `python run_all.py --stage data --rerun` en 756 s.
+- **Verificación / Errores detectados:**
+  - **`pytest`: 207 passed**, incluidos los 12 tests de `test_dataset.py`. Todos los criterios fijados en la 3.4a se cumplen.
+  - Choques iniciales de la familia A (1607 choques):
+    - `M > 2.5` en el **12.2 %** (antes, 4.54 %), coherente con la simulación previa (11.4 %);
+    - `M < 1.5` en el 53.3 %;
+    - mediana 1.44 y máximo 6.19.
+  - En `T`, el 9.2 % de los choques de la familia A tiene `M > 2.5`. El choque de Shu-Osher (`M = 3`) queda en el percentil 93.9 del entrenamiento (antes, por encima del 98.5).
+  - Integridad: sin valores no finitos, positividad del 100 % y deriva de conservación de 1.1e-15. Tiempo medio del solver: 0.080 s en 256 celdas.
+  - La familia B no cambia (mismas semillas y rechazo: 372 de 872), porque sus rangos no dependen de `P_RANGE`.
+  - El informe compila sin `Overfull`, `Underfull` ni referencias rotas; el PDF es reproducible.

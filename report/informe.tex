@@ -593,8 +593,8 @@ MUSCL--Hancock + HLLC hasta $T=0{,}2$ con $\mathrm{CFL}=0{,}9$.
 
 Son estados constantes a trozos con 2--4 saltos en posiciones aleatorias,
 separados al menos $0{,}1$, es decir, mesetas de 25 celdas o más en $N_x=256$.
-En cada tramo, $\rho$ y $p$ son log-uniformes en $[0{,}1,\,2]$ y $u$ es
-uniforme en $[-1,1]$. \emph{Por qué:}
+En cada tramo, $\rho$ es log-uniforme en $[0{,}1,\,2]$, $p$ en
+$[0{,}05,\,2]$ y $u$ es uniforme en $[-1,1]$. \emph{Por qué:}
 \begin{itemize}
   \item El problema de Riemann es la solución elemental de los sistemas
     hiperbólicos. Cada salto genera desde $t=0$ un abanico con choque,
@@ -603,9 +603,12 @@ uniforme en $[-1,1]$. \emph{Por qué:}
   \item Varios saltos en un dominio periódico favorecen que las ondas
     interaccionen antes de $T$, algo que un único problema de Riemann no ofrece.
   \item La distribución log-uniforme reparte por igual las escalas. Los
-    cocientes entre estados vecinos llegan a 20, y con
-    $c=\sqrt{\gamma p/\rho}\in[0{,}26,\,5{,}3]$ y $|u|\le1$ hay saltos débiles
-    y fuertes, con flujo subsónico y supersónico.
+    cocientes entre estados vecinos llegan a 20 en $\rho$ y a 40 en $p$, y
+    con $c=\sqrt{\gamma p/\rho}\in[0{,}19,\,5{,}3]$ y $|u|\le1$ hay saltos
+    débiles y fuertes, con flujo subsónico y supersónico. El rango de $p$ se
+    amplió hasta $0{,}05$ para que al menos un 5\,\% de los choques iniciales
+    tenga $M>2{,}5$. El máximo, $p\le2$, deja a Lax y Shu--Osher fuera de
+    distribución en presión.
 \end{itemize}
 
 \subsection{Familia B: perturbaciones suaves que forman choques}
