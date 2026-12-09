@@ -914,3 +914,35 @@ verificaciones y errores detectados.
   - Las cifras salen de `results/E5_direct_vs_autoregressive/metrics.json`.
   - Compila sin avisos ni referencias rotas (17 páginas) y se revisó la maquetación en imagen.
   - **Aviso de extensión:** E5 termina en la página 9 y la bibliografía pasa a la 10, así que **sólo queda ~1 página para E6, E7 y las conclusiones**. Casi seguro habrá que recortar E1–E5 para no pasar de 10 páginas.
+
+### [2026-12-09] - Fase 4.6: E6 (variables de entrada y casos fuera de distribución)
+- **Prompt / Objetivo:** E6 con las dos decisiones en la opción (a):
+  - sólo cambia la entrada (`W(0) → U(T)` frente a `U(0) → U(T)`);
+  - en los casos OOD se evalúan el directo conservativo, el directo primitivo y el autorregresivo con `n = 5`, con la persistencia como referencia.
+
+  Además, la sobreoscilación se guarda en el JSON pero no se cita en el informe para los casos OOD.
+- **Cambios producidos:**
+  - `src/training/experiments.py`:
+    - `ood_case_report`: métricas de una sola predicción, sin resumir;
+    - `run_e6`: entrena el modelo primitivo, lo compara con el base en `test_256` y evalúa los cuatro modelos en Sod, Lax y Shu-Osher. Guarda `ood_predictions.npz`, con claves `<caso>__<modelo>`.
+  - `run_all.py`: etapa `--stage e6`, que reutiliza `E2/n1000` y `E5/n5`.
+  - `tests/test_experiments.py` (+2):
+    - `ood_case_report` con la predicción exacta y con `p = −0.1` puesta a mano;
+    - `run_e6` con `train_model` interceptado: el modelo primitivo se entrena con `W(0)`; sus predicciones de test y OOD coinciden bit a bit con el modelo guardado evaluado con `W`; `ε_cons` se refiere a `U(0)`; el autorregresivo coincide con un despliegue manual; las claves y el JSON son correctos.
+  - `results/E6_ood_and_variables/metrics.json` (versionado).
+- **Verificación / Errores detectados:**
+  - Test de mutación con 6 fallos: entrenar con `U`, OOD primitivo con `U`, autorregresivo con 1 paso, `ε_cons` frente a `UT` y métricas del base sobre `UT`, detectados. **Sobrevivió** evaluar el test del primitivo con `U` en lugar de `W`: el test sólo comprobaba la conservación de las predicciones guardadas. Se añadió la comparación bit a bit con el modelo evaluado con `W(0)` y ahora se detecta.
+  - **Limitación de la métrica:** en Shu-Osher, la sobreoscilación da valores absurdos (39 en la persistencia, 10 en el directo). La verdad tiene muchos choques débiles en la zona oscilante y la división por un salto local pequeño la dispara (ya se vio con los choques débiles en E3). No se usa para los casos OOD.
+  - `pytest`: 279 passed. Entrenamiento del primitivo: 891 s.
+  - **Resultados de E6 (entrada):** primitiva frente a conservativa en `test_256`:
+    - L2 medio 0.1116 frente a 0.1105 (mediana 0.068 frente a 0.078);
+    - familia A 0.191 frente a 0.188; familia B 0.032 frente a 0.033;
+    - fracción física 94.5 % en ambos;
+    - `ε_cons` del mismo orden.
+
+    **La representación de entrada no cambia el resultado** dentro de la distribución.
+  - **Resultados de E6 (OOD)**, L2 relativo (persistencia / directo `U` / directo `W` / autorregresivo `n = 5`):
+    - Sod: 0.702 / 0.065 / 0.051 / **0.048**. Está dentro de los rangos de entrenamiento y sale mejor que la media del test;
+    - Lax: 1.060 / **0.240** / 0.248 / 0.262. Extrapolación en amplitud (`p = 3.5 > 2`): el error se duplica respecto al test y el primitivo tiene un error del 48 % en `rho`;
+    - Shu-Osher: 1.617 / 0.700 / 0.717 / **0.600**. Fuera de distribución en estados y en estructura: los tres fallan. El directo conservativo es **no físico** (`rho_min = −1.26`, `p_min = −0.21`, TV de `p` = 4.9, con oscilaciones espurias fuertes); el primitivo sigue siendo físico pero suavizado (TV = 0.81); el autorregresivo es el menos malo, pero pierde la conservación (`ε_cons(rho) = 0.46`).
+  - Fuera de distribución, la conservación se degrada de forma marcada (hasta 0.2–0.46 en el autorregresivo), frente a ~1e-2 dentro de la distribución.

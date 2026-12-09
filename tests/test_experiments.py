@@ -527,3 +527,77 @@ def test_run_e5_includes_direct_model_and_rejects_mismatch(tmp_path: Path) -> No
     np.savez_compressed(run_dir / "predictions.npz", U_pred=test["UT"][:2], inference_times=np.ones(2))
     with pytest.raises(ValueError):
         ex.run_e5(tmp_path / "E5b", train, test, GAS, steps=(), direct=({"n_train": 4}, run_dir))
+
+
+# --- E6 ---------------------------------------------------------------------------------
+
+def test_ood_case_report_exact_prediction_and_negative_pressure() -> None:
+    case = {"U0": _shock_dataset(2)["U0"][:1], "UT": _shock_dataset(2)["UT"][1:]}
+    exact = ex.ood_case_report(case["UT"], case, GAS)
+    assert exact["l2_total"] == 0.0 and exact["tv_ratio_p"] == pytest.approx(1.0)
+    assert exact["overshoot_p"] == 0.0 and exact["physical"] is True
+    assert max(exact[f"cons_{k}"] for k in ("rho", "rho_u", "E")) < 1e-15   # U0 y UT son traslaciones
+    bad = case["UT"].copy()
+    kinetic = 0.5 * bad[0, 1, 5] ** 2 / bad[0, 0, 5]
+    bad[0, 2, 5] = kinetic - 0.1 / (GAS.gamma - 1.0)                       # p = -0.1 en la celda 5
+    rep = ex.ood_case_report(bad, case, GAS)
+    assert rep["physical"] is False and rep["p_min"] == pytest.approx(-0.1, rel=1e-9)
+    json.dumps(rep)
+
+
+def test_run_e6_primitive_input_references_and_ood(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                   tiny_run: tuple[dict, Path]) -> None:
+    """El modelo primitivo recibe W(0) (no U(0)) y predice U(T); ε_cons sigue referido a U(0)."""
+    from src.state import conservative_to_primitive
+    from src.training.trainer import train_model as real_train_model
+
+    seen: list = []
+
+    def spy(model, inputs, targets, cfg):  # noqa: ANN001
+        seen.append((np.asarray(inputs), np.asarray(targets)))
+        return real_train_model(model, inputs, targets, replace_epochs(cfg))
+
+    def replace_epochs(cfg: TrainConfig) -> TrainConfig:
+        return ex.replace(cfg, epochs=1, batch_size=4)
+
+    monkeypatch.setattr(ex, "train_model", spy)
+    test = _multires(8, (32,))[32]                 # las predicciones de tiny_run son sobre estos datos
+    train = _multires(8, (32,))[32]
+    shock = _shock_dataset(2)
+    ood = {"sod": {"U0": shock["U0"][:1], "UT": np.roll(shock["U0"][:1], 1, axis=-1)},
+           "lax": {"U0": shock["U0"][1:], "UT": np.roll(shock["U0"][1:], 1, axis=-1)}}
+    auto = (dict(tiny_run[0], n=2), tiny_run[1])
+    out = ex.run_e6(tmp_path, train, test, ood, GAS, base=tiny_run, autoregressive=auto,
+                    model_cfg=TINY_MODEL, base_train=TrainConfig(seed=0), target_steps=2)
+
+    (inputs, targets), = seen
+    np.testing.assert_allclose(inputs, conservative_to_primitive(train["U0"], GAS))
+    np.testing.assert_array_equal(targets, train["UT"])
+
+    with np.load(tmp_path / "primitive" / "predictions.npz") as pred:
+        prim_pred = pred["U_pred"]
+    from src.evaluation import metrics
+    cons_hand = metrics.conservation_error(prim_pred, test["U0"], GAS)[:, 0].mean()
+    assert out["inputs"]["primitive"]["metrics"]["all"]["cons_rho"]["mean"] == pytest.approx(cons_hand, rel=1e-12)
+
+    with np.load(tiny_run[1] / "predictions.npz") as pred:
+        base_pred = pred["U_pred"]
+    l2_hand = metrics.relative_l2_by_variable(base_pred, test["UT"])[:, 0].mean()
+    assert out["inputs"]["conservative"]["metrics"]["all"]["l2_total"]["mean"] == pytest.approx(l2_hand, rel=1e-12)
+
+    models = {"persistence", "direct_conservative", "direct_primitive", "autoregressive_n2"}
+    assert set(out["ood"]) == {"sod", "lax"} and all(set(v) == models for v in out["ood"].values())
+    assert out["ood"]["sod"]["persistence"]["cons_E"] == 0.0
+    with np.load(tmp_path / "ood_predictions.npz") as arrays:
+        assert set(arrays.files) == {f"{c}__{m}" for c in ("sod", "lax") for m in models}
+        manual, _ = ex.rollout(ex.load_trained_model(*tiny_run), ood["lax"]["U0"], 2)
+        np.testing.assert_array_equal(arrays["lax__autoregressive_n2"], manual[:, -1])
+        prim_model = ex.load_trained_model({"model_config": ex.asdict(TINY_MODEL)}, tmp_path / "primitive")
+        with torch.no_grad():
+            w0 = torch.as_tensor(conservative_to_primitive(ood["sod"]["U0"], GAS), dtype=torch.float32)
+            np.testing.assert_array_equal(arrays["sod__direct_primitive"], prim_model(w0).numpy())
+            w_test = torch.as_tensor(conservative_to_primitive(test["U0"], GAS), dtype=torch.float32)
+            per_sample = np.concatenate([prim_model(w_test[i : i + 1]).numpy() for i in range(len(w_test))])
+    np.testing.assert_array_equal(prim_pred, per_sample)     # predicciones de test hechas con W(0)
+    loaded = json.loads((tmp_path / "metrics.json").read_text(encoding="utf-8"))
+    assert json.dumps(loaded, sort_keys=True) == json.dumps(out, sort_keys=True)
