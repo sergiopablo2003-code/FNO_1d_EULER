@@ -886,3 +886,19 @@ verificaciones y errores detectados.
   - Al releer el texto se corrigió una imprecisión propia: el suelo de E4 se describía como "la solución exacta en 256", cuando es la solución **del solver** en 256 repetida.
   - Al subir el texto tras el recorte, las dos figuras de E1 con `[h]` ya no cabían en su sitio y LaTeX avisaba `h → ht`. Se cambió a `[htb]` sin tocar el contenido.
   - Compila sin avisos, `Overfull` ni referencias rotas (16 páginas). El recorte de la introducción (~0.45 páginas) compensa lo añadido en E2–E4: E4 termina a mitad de la página 8, la bibliografía cae en la 9 y quedan unas 2 páginas para E5–E7 y las conclusiones. Se revisó la maquetación de las páginas 5–9 en imagen.
+
+### [2026-12-09] - Fase 4.5b: resultados de E5 (directo frente a autorregresivo)
+- **Prompt / Objetivo:** Entrenar los modelos autorregresivos de E5 (`n` = 2, 5, 10) con `python run_all.py --stage e5` y analizar los resultados.
+- **Cambios producidos:** `results/E5_direct_vs_autoregressive/metrics.json` (versionado). Los `model.pt` y los `predictions.npz` (con `U_rollout`) quedan fuera de Git.
+- **Verificación / Errores detectados:**
+  - Entrenamiento: 975 / 922 / 911 s con 102 / 41 / 21 épocas sobre 2000 / 5000 / 10000 pares (6400 pasos en todos). Ningún despliegue llegó a `NaN` (no aparece `n_valid`).
+  - **Resultados de E5** (`test_256`; L2 relativo medio en `T`, global / familia A / familia B; fracción física):
+    - directo (`n = 1`): 0.1105 / 0.188 / 0.033; 94.5 %;
+    - `n = 2`: 0.0751 / 0.128 / 0.022; 97.5 %;
+    - `n = 5`: **0.0709 / 0.124 / 0.018**; 98.0 %;
+    - `n = 10`: 0.0847 / 0.147 / 0.022; 97.5 %.
+  - **El esquema autorregresivo es mejor que el directo** (−36 % con `n = 5`). La dependencia en `n` tiene forma de U: cada paso es un mapeo más corto y más fácil (error tras el primer paso: 0.053 / 0.029 / 0.026), pero el error se acumula de forma casi lineal a lo largo del despliegue (`n = 10`: de 0.026 a 0.085), así que con 10 pasos la acumulación ya pesa más que la ventaja.
+  - La fracción física mejora (94.5 → 97.5–98 %) y la estabilidad es buena: no hay explosiones en 10 pasos. `ε_cons` crece con los pasos (`E`: de 2.8e-3 a 2.1e-2 con `n = 10`) y en `T` queda del orden del directo (1.2–2.1e-2 frente a 1.4e-2).
+  - Sobreoscilación mediana de `p` en `T`: 0.058–0.069, frente a 0.080 del directo.
+  - **Factor de confusión para el informe:** los modelos autorregresivos usan las instantáneas intermedias de `U_traj`, que salen gratis de las mismas 1000 simulaciones del solver, pero dan `n` veces más pares de entrenamiento distintos. Con el mismo coste de solver y de optimizador, ven más información que el directo, y eso puede explicar parte de la mejora.
+  - Inferencia (tiempo total del despliegue): 11.8 / 20.1 / 36.4 / 75.1 ms, que crece con `n` (dato para E7; hay que volver a medirlo en reposo).
