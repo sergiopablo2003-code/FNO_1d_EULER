@@ -946,3 +946,34 @@ verificaciones y errores detectados.
     - Lax: 1.060 / **0.240** / 0.248 / 0.262. Extrapolación en amplitud (`p = 3.5 > 2`): el error se duplica respecto al test y el primitivo tiene un error del 48 % en `rho`;
     - Shu-Osher: 1.617 / 0.700 / 0.717 / **0.600**. Fuera de distribución en estados y en estructura: los tres fallan. El directo conservativo es **no físico** (`rho_min = −1.26`, `p_min = −0.21`, TV de `p` = 4.9, con oscilaciones espurias fuertes); el primitivo sigue siendo físico pero suavizado (TV = 0.81); el autorregresivo es el menos malo, pero pierde la conservación (`ε_cons(rho) = 0.46`).
   - Fuera de distribución, la conservación se degrada de forma marcada (hasta 0.2–0.46 en el autorregresivo), frente a ~1e-2 dentro de la distribución.
+
+### [2026-12-09] - Fase 4.7: E7 (coste en CPU y punto de equilibrio N*)
+- **Prompt / Objetivo:** Medir los costes del solver y del FNO en CPU (no hay GPU) y calcular `N*`. Decisiones del usuario, ambas en la opción (a):
+  - coste de los datos **real** (incluye las ejecuciones del detector de choques) como valor principal, dando también el **literal** (`N_train · C_solver`);
+  - inferencia del FNO **muestra a muestra** como valor principal, y por lote como dato adicional.
+- **Cambios producidos:**
+  - `src/evaluation/timing.py` (nuevo):
+    - `time_callable`: calentamiento, repeticiones, y mediana con cuartiles;
+    - `breakeven`: `N* = (C_datos + C_entrenamiento)/(C_solver − C_FNO)`, o `inf` si el FNO no ahorra tiempo.
+  - `src/training/experiments.py`: `run_e7`. Mide en una sola sesión el solver en 256, 512 y 1024; el detector (10 semillas de la familia B); y cada modelo muestra a muestra y por lote, contando las `n` llamadas del autorregresivo. Calcula `N*` en las cuatro combinaciones.
+  - `run_all.py`: etapa `--stage e7`, con 6 modelos en 256 y el directo con `k_c = 16` también en 512 y 1024.
+  - Tests: `tests/test_timing.py` (nuevo, 8 tests) y `tests/test_experiments.py` (+1, `run_e7` con solver, detector y modelo de coste fijo).
+  - `results/E7_cost_breakeven/metrics.json` (versionado).
+- **Verificación / Errores detectados:**
+  - Dos defectos propios corregidos antes de los tests:
+    - `run_e7` desactivaba los gradientes de forma global y no los reactivaba si algo fallaba; ahora usa `torch.no_grad()` en cada paso;
+    - `run_all.py` cargaba tres veces el conjunto de entrenamiento (63 MB); ahora una.
+  - **Test inestable:** la primera versión del test de `run_e7` comparaba tiempos reales de un modelo pequeño (~1 ms) y falló 1 de cada 3 veces al ejecutar la suite completa. Se sustituyó el modelo por uno de 5 ms fijos por llamada. La suite pasó 3 veces seguidas.
+  - Test de mutación con 7 fallos: sin calentamiento, sin la rama de `inf`, sin `C_datos`, detector contado una vez, autorregresivo con 1 llamada y `C_solver` de la malla equivocada, detectados. **Sobrevivió** usar la media en lugar de la mediana, porque el valor atípico del test era pequeño y la media quedaba justo bajo el umbral. Se subió de 0.2 a 0.5 s y ahora se detecta.
+  - `pytest`: 288 passed.
+  - **Medición** (máquina en reposo; 20 condiciones iniciales; mediana de 5 repeticiones; PyTorch con 2 hilos y el solver de NumPy con 1):
+    - solver: 80.3 / 190.1 / 463.7 ms en 256 / 512 / 1024. La desviación entre muestras es del 41 %, por el distinto número de pasos CFL de cada condición inicial;
+    - datos: literal 80 s; real **261 s** (872 ejecuciones del detector, a 0.21 s cada una);
+    - entrenamiento: 881 / 1184 / 1380 s (`k_c` = 8 / 16 / 32) y 975 / 922 / 911 s (autorregresivo `n` = 2 / 5 / 10). **Domina `N*`**;
+    - FNO muestra a muestra en 256: 6.65 / 7.52 / 9.16 ms (×12.1 / ×10.7 / ×8.8 frente al solver); autorregresivo 15.9 / 37.9 / 74.6 ms (×5.1 / ×2.1 / ×1.1);
+    - **`N*` real, muestra a muestra:**
+      - `k_c = 8`: 15 495;
+      - `k_c = 16`: 19 847 en 256, **8 010 en 512 y 3 202 en 1024**;
+      - `k_c = 32`: 23 051;
+      - autorregresivo: 19 177 / 27 881 / 203 407 (por lote: 16 008 / 16 327 / 18 118).
+  - Conclusiones: el FNO compensa a partir de decenas de miles de simulaciones en 256 celdas, porque el ahorro por simulación (~73 ms) es pequeño frente a ~20 min de entrenamiento. Usarlo en mallas finas con el modelo de 256 (E4) baja `N*` a ~3200, porque el solver crece con `N_x^2` (por la CFL) y el FNO casi no crece. El autorregresivo con `n = 10` casi no ahorra nada muestra a muestra (×1.1). El lote multiplica por 4–5 el ahorro, pero no cambia mucho `N*` en los directos.
