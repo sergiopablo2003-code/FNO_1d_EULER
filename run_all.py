@@ -15,7 +15,7 @@ Uso::
 
     pytest && python run_all.py            # figuras a partir de resultados guardados
     python run_all.py --rerun              # recalcula todo
-    python run_all.py --stage data         # sólo una etapa (all, e1, data, e2, e3, e4, e5, e6)
+    python run_all.py --stage data         # sólo una etapa (all, e1, data, e2, e3, e4, e5, e6, e7)
 
 Las etapas de la Fase 4 (``e2``, ``e3``, ...) entrenan FNO en CPU (E2: unos 50 min; E3: unos 40; E5: unos 60; E6: unos 20)
 sólo si falta su ``metrics.json`` o con ``--rerun``. ``e4`` sólo evalúa los modelos de E3.
@@ -37,14 +37,16 @@ from src.data.generate import (  # noqa: E402
     TRAIN_SEED_START,
     default_solver_config,
     generate_split,
+    has_shock,
     save_npz,
     select_seeds,
 )
 from src.data.ood import OOD_NAMES, generate_ood_case  # noqa: E402
 from src.evaluation.figures import make_e1_figures, make_fno_e2_e4_figure  # noqa: E402
 from src.evaluation.solver_verification import run_e1  # noqa: E402
-from src.state import GasParams  # noqa: E402
-from src.training.experiments import load_split, run_e2, run_e3, run_e4, run_e5, run_e6  # noqa: E402
+from src.solvers.muscl_hllc import solve  # noqa: E402
+from src.state import GasParams, Grid  # noqa: E402
+from src.training.experiments import load_split, run_e2, run_e3, run_e4, run_e5, run_e6, run_e7  # noqa: E402
 
 ROOT: Path = Path(__file__).resolve().parent
 RESULTS_DIR: Path = ROOT / "results"
@@ -224,12 +226,51 @@ def stage_e6(rerun: bool) -> None:
                                         for m, v in models.items()))
 
 
+def stage_e7(rerun: bool) -> None:
+    """E7: tiempos en CPU (solver y FNO) y punto de equilibrio N*. Medir con la máquina en reposo."""
+    print("[E7] coste y punto de equilibrio")
+    out_dir = RESULTS_DIR / "E7_cost_breakeven"
+
+    def run() -> dict:
+        gas, cfg = GasParams(), default_solver_config()
+        e2 = json.loads((RESULTS_DIR / "E2_dataset_size" / "metrics.json").read_text(encoding="utf-8"))
+        e3 = json.loads((RESULTS_DIR / "E3_fourier_modes" / "metrics.json").read_text(encoding="utf-8"))
+        e5 = json.loads((RESULTS_DIR / "E5_direct_vs_autoregressive" / "metrics.json").read_text(encoding="utf-8"))
+        tests = {nx: load_split(DATA_DIR / f"test_{nx}.npz") for nx in NX_TESTS}
+        train = load_split(DATA_DIR / f"train_{NX_TRAIN}.npz")
+        meta = json.loads(str(train["meta"]))
+        base_dir = RESULTS_DIR / "E2_dataset_size" / "n1000"
+        models = [{"name": "direct_kc8", "summary": e3["modes"]["modes16"],
+                   "run_dir": RESULTS_DIR / "E3_fourier_modes" / "modes16", "nx": [NX_TRAIN]},
+                  {"name": "direct_kc16", "summary": e2["runs"]["n1000"], "run_dir": base_dir, "nx": list(NX_TESTS)},
+                  {"name": "direct_kc32", "summary": e3["modes"]["modes64"],
+                   "run_dir": RESULTS_DIR / "E3_fourier_modes" / "modes64", "nx": [NX_TRAIN]}]
+        models += [{"name": f"autoregressive_n{n}", "summary": e5["runs"][f"n{n}"], "n": n,
+                    "run_dir": RESULTS_DIR / "E5_direct_vs_autoregressive" / f"n{n}", "nx": [NX_TRAIN]}
+                   for n in (2, 5, 10)]
+        smooth_seeds = [int(s) for s, f in zip(train["seeds"], train["family"]) if f == "smooth"][:10]
+        return run_e7(out_dir, tests, models,
+                      solve_fn=lambda u, nx: solve(u, Grid(nx), gas, cfg),
+                      detector_fn=lambda seed: has_shock(seed, "smooth", gas, cfg),
+                      detector_seeds=smooth_seeds, n_train=N_TRAIN, n_detector_calls=meta["smooth_tried"])
+
+    metrics = _load_or_run(out_dir / "metrics.json", rerun, run)
+    for nx, v in metrics["solver"].items():
+        print(f"  solver {nx}: {1e3 * v['mean_s']:.1f} ms")
+    d = metrics["data_cost_s"]
+    print(f"  datos: literal {d['literal']:.0f} s, real {d['real']:.0f} s")
+    for name, m in metrics["models"].items():
+        for nx, v in m["nx"].items():
+            print(f"  {name} {nx}: {1e3 * v['single_s']:.2f} ms (x{v['speedup_single']:.1f}), "
+                  f"N* real {v['n_star']['single_real']:.0f}")
+
+
 def main() -> None:
     """Ejecuta el pipeline completo en orden de fases."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--rerun", action="store_true",
                         help="recalcula todas las métricas en lugar de leer metrics.json")
-    parser.add_argument("--stage", choices=("all", "e1", "data", "e2", "e3", "e4", "e5", "e6"), default="all",
+    parser.add_argument("--stage", choices=("all", "e1", "data", "e2", "e3", "e4", "e5", "e6", "e7"), default="all",
                         help="etapa a ejecutar (por defecto, todas)")
     args = parser.parse_args()
     if args.stage in ("all", "e1"):
@@ -247,7 +288,8 @@ def main() -> None:
         stage_e5(args.rerun)
     if args.stage in ("all", "e6"):
         stage_e6(args.rerun)
-    # Fase 4: experimento E7                           -> pendiente
+    if args.stage in ("all", "e7"):
+        stage_e7(args.rerun)
 
 
 if __name__ == "__main__":

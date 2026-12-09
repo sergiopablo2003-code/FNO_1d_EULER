@@ -24,6 +24,7 @@ from __future__ import annotations
 import json
 import math
 import time
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -31,6 +32,7 @@ import numpy as np
 import torch
 
 from src.evaluation import metrics
+from src.evaluation.timing import breakeven, time_callable
 from src.models.fno1d import FNO1dConfig, NormalizedFNO1d
 from src.state import FloatArray, GasParams, conservative_to_primitive
 from src.training.trainer import TrainConfig, evaluate_model, train_model
@@ -499,5 +501,79 @@ def run_e6(out_dir: Path, train: dict[str, np.ndarray], test: dict[str, np.ndarr
         result["ood"][name] = {model: ood_case_report(U, case, gas) for model, U in preds.items()}
         arrays.update({f"{name}__{model}": U for model, U in preds.items()})
     np.savez_compressed(out_dir / "ood_predictions.npz", **arrays)
+    (out_dir / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    return result
+
+
+def run_e7(out_dir: Path, tests: dict[int, dict[str, np.ndarray]], models: list[dict],
+           solve_fn: Callable[[np.ndarray, int], object], detector_fn: Callable[[int], object],
+           detector_seeds: list[int], n_train: int, n_detector_calls: int,
+           n_samples: int = 20, warmup: int = 2, repeats: int = 5) -> dict:
+    """E7: coste del solver y del FNO en CPU y punto de equilibrio ``N*``.
+
+    Todo se mide en la misma sesión con :func:`time_callable` (mediana de
+    ``repeats`` tras ``warmup``), sobre las ``n_samples`` primeras condiciones
+    iniciales de cada malla de ``tests``. El coste por simulación es la media,
+    sobre esas muestras, de las medianas.
+
+    * Solver: ``solve_fn(U0, nx)`` en cada malla.
+    * Datos de entrenamiento (decisión de la Fase 4.7): ``literal = n_train ·
+      C_solver(256)``; ``real = literal + n_detector_calls · C_detector``, con
+      ``C_detector`` medido con ``detector_fn(seed)`` en ``detector_seeds``.
+    * FNO, muestra a muestra (la misma tarea que el solver) y por lote (las
+      ``N`` del test a la vez, dividido entre ``N``). Un modelo autorregresivo
+      (``n > 1``) cuenta sus ``n`` llamadas.
+
+    Args:
+        models: lista de ``{"name", "summary", "run_dir", "n", "nx"}``; ``nx``
+            es la lista de mallas de evaluación; ``summary`` debe tener
+            ``model_config`` y ``train_time_s`` (coste de entrenamiento).
+
+    Returns:
+        ``{"solver": {...}, "data_cost_s": {...}, "models": {nombre: {nx: {...}}}}``,
+        con ``N*`` literal y real, muestra a muestra y por lote. Escribe
+        ``out_dir/metrics.json``.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    solver = {}
+    for nx, test in sorted(tests.items()):
+        per = [time_callable(lambda u=u: solve_fn(u, nx), warmup=1, repeats=max(1, repeats // 2))["median"]
+               for u in test["U0"][:n_samples]]
+        solver[f"nx{nx}"] = {"mean_s": float(np.mean(per)), "std_s": float(np.std(per)), "n_samples": len(per)}
+    det = [time_callable(lambda s=s: detector_fn(s), warmup=0, repeats=1)["median"] for s in detector_seeds]
+    c_det = float(np.mean(det))
+    c_lit = n_train * solver[f"nx{min(tests)}"]["mean_s"]
+    result: dict = {
+        "threads": {"torch": torch.get_num_threads()},
+        "solver": solver,
+        "data_cost_s": {"literal": c_lit, "detector_per_call_s": c_det,
+                        "n_detector_calls": n_detector_calls, "real": c_lit + n_detector_calls * c_det},
+        "models": {},
+    }
+    for spec in models:
+        model = load_trained_model(spec["summary"], spec["run_dir"])
+        n_steps, c_train = int(spec.get("n", 1)), float(spec["summary"]["train_time_s"])
+
+        @torch.no_grad()
+        def step(u: torch.Tensor, model: NormalizedFNO1d = model, n_steps: int = n_steps) -> torch.Tensor:
+            for _ in range(n_steps):
+                u = model(u)
+            return u
+
+        entry = {"n": n_steps, "train_time_s": c_train, "nx": {}}
+        for nx in spec["nx"]:
+            x = torch.as_tensor(tests[nx]["U0"], dtype=torch.float32)
+            single = float(np.mean([time_callable(lambda u=x[i : i + 1]: step(u), warmup, repeats)["median"]
+                                    for i in range(n_samples)]))
+            batch = time_callable(lambda: step(x), warmup=1, repeats=max(1, repeats // 2))["median"] / x.shape[0]
+            c_sol = solver[f"nx{nx}"]["mean_s"]
+            entry["nx"][f"nx{nx}"] = {
+                "single_s": single, "batch_per_sample_s": batch, "speedup_single": c_sol / single,
+                "speedup_batch": c_sol / batch,
+                "n_star": {f"{kind}_{cost}": breakeven(result["data_cost_s"][cost], c_train, c_sol, c_fno)
+                           for kind, c_fno in (("single", single), ("batch", batch))
+                           for cost in ("literal", "real")},
+            }
+        result["models"][spec["name"]] = entry
     (out_dir / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from pathlib import Path
 
 import numpy as np
@@ -601,3 +602,60 @@ def test_run_e6_primitive_input_references_and_ood(tmp_path: Path, monkeypatch: 
     np.testing.assert_array_equal(prim_pred, per_sample)     # predicciones de test hechas con W(0)
     loaded = json.loads((tmp_path / "metrics.json").read_text(encoding="utf-8"))
     assert json.dumps(loaded, sort_keys=True) == json.dumps(out, sort_keys=True)
+
+
+# --- E7 ---------------------------------------------------------------------------------
+
+class _SlowIdentity(torch.nn.Module):
+    """'Modelo' de coste fijo: 5 ms por llamada (los tiempos del test no dependen del ruido de la CPU)."""
+
+    def forward(self, u: torch.Tensor) -> torch.Tensor:
+        time.sleep(0.005)
+        return u
+
+
+def test_run_e7_costs_and_breakeven(tmp_path: Path, tiny_run: tuple[dict, Path],
+                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    """Solver, detector y modelo de coste fijo (sleep): costes, ahorro y N* coherentes con su definición."""
+    from src.evaluation.timing import breakeven
+
+    monkeypatch.setattr(ex, "load_trained_model", lambda summary, run_dir: _SlowIdentity())
+
+    solver_cost = {32: 0.02, 64: 0.04}
+    tests = _multires(4, (32, 64))
+    calls: list[int] = []
+
+    def solve_fn(U0: np.ndarray, nx: int) -> None:
+        time.sleep(solver_cost[nx])
+
+    def detector_fn(seed: int) -> None:
+        calls.append(seed)
+        time.sleep(0.03)
+
+    summary = dict(tiny_run[0], train_time_s=100.0)
+    models = [{"name": "direct", "summary": summary, "run_dir": tiny_run[1], "nx": [32, 64]},
+              {"name": "auto3", "summary": summary, "run_dir": tiny_run[1], "n": 3, "nx": [32]}]
+    out = ex.run_e7(tmp_path, tests, models, solve_fn, detector_fn, detector_seeds=[5, 6],
+                    n_train=10, n_detector_calls=7, n_samples=2, warmup=1, repeats=3)
+
+    assert calls == [5, 6]
+    for nx, c in solver_cost.items():
+        assert c <= out["solver"][f"nx{nx}"]["mean_s"] < c + 0.03
+    d = out["data_cost_s"]
+    assert d["literal"] == pytest.approx(10 * out["solver"]["nx32"]["mean_s"], rel=1e-12)
+    assert d["real"] == pytest.approx(d["literal"] + 7 * d["detector_per_call_s"], rel=1e-12)
+    assert 0.03 <= d["detector_per_call_s"] < 0.06
+
+    direct, auto = out["models"]["direct"]["nx"]["nx32"], out["models"]["auto3"]["nx"]["nx32"]
+    assert set(out["models"]["direct"]["nx"]) == {"nx32", "nx64"}
+    assert 0.005 <= direct["single_s"] < 0.015 <= auto["single_s"]  # 1 llamada frente a 3 de 5 ms
+    assert auto["batch_per_sample_s"] < auto["single_s"]           # el lote reparte el coste entre 4 muestras
+    for v, nx in ((direct, 32), (out["models"]["direct"]["nx"]["nx64"], 64)):
+        c_sol = out["solver"][f"nx{nx}"]["mean_s"]
+        assert v["speedup_single"] == pytest.approx(c_sol / v["single_s"], rel=1e-12)
+        assert v["n_star"]["single_real"] == pytest.approx(breakeven(d["real"], 100.0, c_sol, v["single_s"]), rel=1e-12)
+        assert v["n_star"]["batch_literal"] == pytest.approx(
+            breakeven(d["literal"], 100.0, c_sol, v["batch_per_sample_s"]), rel=1e-12)
+        assert v["n_star"]["single_real"] > v["n_star"]["single_literal"]
+    assert torch.is_grad_enabled()                                # no deja desactivados los gradientes
+    assert json.loads((tmp_path / "metrics.json").read_text(encoding="utf-8")) == out
