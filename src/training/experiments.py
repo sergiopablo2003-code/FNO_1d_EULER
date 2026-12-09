@@ -1,0 +1,151 @@
+"""Ejecutor común de los experimentos E2–E7 del FNO en Euler 1D.
+
+Cada entrenamiento ("run") se guarda en su propia subcarpeta del experimento
+(decisión de la Fase 4.2)::
+
+    results/E2_dataset_size/
+        metrics.json            # agrega todos los runs (versionado en Git)
+        n100/model.pt           # state_dict (fuera de Git)
+        n100/predictions.npz    # U_pred (N_test, 3, Nx), inference_times (N_test,)
+        ...
+
+Presupuesto de entrenamiento: el mismo número de pasos del optimizador para
+cualquier tamaño de conjunto (decisión de la Fase 4.2), de modo que E2 aísla
+el efecto de la cantidad de datos y no mezcla "pocos datos" con "poco
+entrenamiento". Con ``batch_size = 32``, 6400 pasos son 200 épocas con
+``N = 1000``.
+
+Todas las magnitudes son adimensionales (``U = (rho, rho u, E)``, dominio
+periódico ``[0, 1)``, ``T = 0.2``).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import asdict, replace
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from src.evaluation import metrics
+from src.models.fno1d import FNO1dConfig, NormalizedFNO1d
+from src.state import FloatArray, GasParams
+from src.training.trainer import TrainConfig, evaluate_model, train_model
+
+BASE_MODEL = FNO1dConfig(in_channels=3, out_channels=3, n_modes=32, hidden_channels=64, n_layers=4)
+BASE_TRAIN = TrainConfig(epochs=200, batch_size=32, lr=1e-3, weight_decay=1e-4, seed=0)
+TARGET_STEPS: int = 6400
+E2_SIZES: tuple[int, ...] = (100, 300, 1000)
+
+
+def load_split(path: Path) -> dict[str, np.ndarray]:
+    """Lee un conjunto ``.npz`` (sin ``allow_pickle``) como ``dict`` en memoria."""
+    with np.load(path) as data:
+        return {key: data[key] for key in data.files}
+
+
+def epochs_for_steps(n_samples: int, batch_size: int, target_steps: int) -> int:
+    """Épocas necesarias para dar al menos ``target_steps`` pasos del optimizador.
+
+    Cada época da ``ceil(n_samples / batch_size)`` pasos (el último lote puede
+    ser incompleto).
+    """
+    if n_samples < 1 or batch_size < 1 or target_steps < 1:
+        raise ValueError("n_samples, batch_size y target_steps deben ser >= 1")
+    return math.ceil(target_steps / math.ceil(n_samples / batch_size))
+
+
+def evaluate_predictions(U_pred: FloatArray, U0: FloatArray, UT: FloatArray,
+                         family: np.ndarray, gas: GasParams) -> dict[str, dict]:
+    """Métricas físicas de un conjunto de predicciones, resumidas para ``metrics.json``.
+
+    Args:
+        U_pred: predicción en ``T``, ``(N, 3, Nx)``.
+        U0: condición inicial (referencia de ``ε_cons``), ``(N, 3, Nx)``.
+        UT: verdad terreno del solver en ``T``, ``(N, 3, Nx)``.
+        family: etiquetas ``(N,)``.
+        gas: parámetros del gas.
+
+    Returns:
+        Salida de :func:`src.evaluation.metrics.summarize` con ``l2_<canal>``,
+        ``cons_<variable>``, ``rho_min``, ``p_min`` y ``physical``.
+    """
+    l2 = metrics.relative_l2_by_variable(U_pred, UT)
+    cons = metrics.conservation_error(U_pred, U0, gas)
+    pos = metrics.positivity_report(U_pred, gas)
+    per_sample: dict[str, np.ndarray] = {f"l2_{k}": l2[:, i] for i, k in enumerate(metrics.L2_KEYS)}
+    per_sample.update({f"cons_{k}": cons[:, i] for i, k in enumerate(metrics.CONS_KEYS)})
+    per_sample.update(pos)
+    return metrics.summarize(per_sample, family)
+
+
+def run_training(model_cfg: FNO1dConfig, train_cfg: TrainConfig,
+                 train: dict[str, np.ndarray], test: dict[str, np.ndarray],
+                 run_dir: Path, gas: GasParams) -> dict:
+    """Entrena un FNO, lo evalúa en ``test`` y guarda modelo y predicciones.
+
+    Args:
+        model_cfg, train_cfg: arquitectura e hiperparámetros.
+        train: conjunto con ``U0`` y ``UT`` ``(N, 3, Nx)``.
+        test: conjunto con ``U0``, ``UT`` y ``family``.
+        run_dir: carpeta del run; se crea si no existe.
+        gas: parámetros del gas.
+
+    Returns:
+        Resumen del run, serializable a JSON: configuración, ``n_train``,
+        ``n_params``, ``train_time_s``, ``loss`` (por época), ``final_loss``,
+        tiempo medio de inferencia y ``metrics`` (ver
+        :func:`evaluate_predictions`).
+    """
+    run_dir.mkdir(parents=True, exist_ok=True)
+    torch.manual_seed(train_cfg.seed)   # inicialización de pesos reproducible
+    model = NormalizedFNO1d(model_cfg)
+    history = train_model(model, train["U0"], train["UT"], train_cfg)
+    ev = evaluate_model(model, test["U0"], test["UT"], device=train_cfg.device)
+    torch.save(model.state_dict(), run_dir / "model.pt")
+    np.savez_compressed(run_dir / "predictions.npz", U_pred=ev["U_pred"],
+                        inference_times=ev["inference_times"])
+    return {
+        "model_config": asdict(model_cfg),
+        "train_config": asdict(train_cfg),
+        "n_train": int(train["U0"].shape[0]),
+        "n_params": int(history["n_params"]),
+        "train_time_s": float(history["train_time_s"]),
+        "loss": [float(v) for v in history["loss"]],
+        "final_loss": float(history["loss"][-1]),
+        "inference_time_mean_s": float(np.mean(ev["inference_times"])),
+        "metrics": evaluate_predictions(ev["U_pred"], test["U0"], test["UT"], test["family"], gas),
+    }
+
+
+def run_e2(out_dir: Path, train: dict[str, np.ndarray], test: dict[str, np.ndarray],
+           gas: GasParams, sizes: tuple[int, ...] = E2_SIZES,
+           model_cfg: FNO1dConfig = BASE_MODEL, base_train: TrainConfig = BASE_TRAIN,
+           target_steps: int = TARGET_STEPS) -> dict:
+    """E2: error en test frente al tamaño del conjunto de entrenamiento.
+
+    Usa las primeras ``N`` muestras de ``train`` (las familias se alternan, así
+    que cada subconjunto es 50/50) con el mismo número de pasos del optimizador.
+    Incluye la referencia trivial ``U_pred = U0`` (persistencia), que cualquier
+    modelo útil debe mejorar. Escribe ``out_dir/metrics.json``.
+
+    Returns:
+        ``{"target_steps", "baseline_persistence", "runs": {"n100": ..., ...}}``.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result: dict = {
+        "target_steps": target_steps,
+        "baseline_persistence": evaluate_predictions(test["U0"], test["U0"], test["UT"],
+                                                     test["family"], gas),
+        "runs": {},
+    }
+    for n in sizes:
+        if n > train["U0"].shape[0]:
+            raise ValueError(f"N = {n} supera el conjunto de entrenamiento ({train['U0'].shape[0]})")
+        subset = {"U0": train["U0"][:n], "UT": train["UT"][:n]}
+        cfg = replace(base_train, epochs=epochs_for_steps(n, base_train.batch_size, target_steps))
+        result["runs"][f"n{n}"] = run_training(model_cfg, cfg, subset, test, out_dir / f"n{n}", gas)
+    (out_dir / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    return result
