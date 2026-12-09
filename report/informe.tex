@@ -576,7 +576,64 @@ datos con esa escala.
 
 \section{E5: predicción directa frente a autorregresiva}
 \label{sec:e5}
-\pendiente{Fase 4}
+
+\paragraph{Objetivo.} \emph{Qué se mide:} si es mejor predecir $U(T)$ de una vez
+(esquema directo, el de E2--E4) o encadenar $n$ aplicaciones de un modelo que
+avanza $\Delta t=T/n$, $U(t+\Delta t)\approx\mathcal{G}_{\Delta t}(U(t))$.
+\emph{Por qué:} así se usa un sustituto dentro de una simulación, y hay dos
+efectos opuestos. Cada paso es un problema más corto y más fácil (las ondas
+recorren menos distancia y los choques se desplazan poco), pero los errores de
+cada paso se acumulan. Además, a partir del segundo paso el modelo recibe como
+entrada sus propias predicciones, con errores que nunca vio al entrenar. E5
+mide cuál de los dos efectos domina y si el despliegue es estable.
+
+\paragraph{Montaje.} Los pares de entrenamiento $(U(t_k),U(t_{k+1}))$ salen de
+las instantáneas intermedias que el solver ya guardó en las mismas 1000
+simulaciones, con $n=2$, 5 y 10 (\num{2000}, \num{5000} y \num{10000} pares).
+Cada modelo tiene la arquitectura base y da los mismos \num{6400} pasos del
+optimizador que el directo. Cada par se entrena por separado, sin desplegar el
+modelo durante el entrenamiento. En prueba se parte de $U(0)$, se aplica el
+modelo $n$ veces sin corregir los estados no físicos y el resultado se compara
+con el mismo $U(T)$ que el directo.
+
+\begin{table}[h]
+  \centering
+  \small
+  \begin{tabular}{@{}rccccc@{}}
+    \toprule
+    & \multicolumn{3}{c}{Error $L^2$ relativo medio en $T$} & Predicciones & \\
+    \cmidrule(lr){2-4}
+    $n$ & Global & Familia A & Familia B & físicas & $\varepsilon_{\mathrm{cons}}(E)$ \\
+    \midrule
+    1 (directo) & \num{0.1105} & \num{0.188} & \num{0.033} & 94,5\,\% & \num{1.4e-2} \\
+    2  & \num{0.0751} & \num{0.128} & \num{0.022} & 97,5\,\% & \num{1.2e-2} \\
+    5  & \num{0.0709} & \num{0.124} & \num{0.018} & 98,0\,\% & \num{1.2e-2} \\
+    10 & \num{0.0847} & \num{0.147} & \num{0.022} & 97,5\,\% & \num{2.1e-2} \\
+    \bottomrule
+  \end{tabular}
+  \caption{E5: modelo directo frente a $n$ pasos autorregresivos de $\Delta t=T/n$.}
+  \label{tab:e5}
+\end{table}
+
+\paragraph{Resultados.} El esquema autorregresivo es mejor que el directo con
+cualquier $n$ (tabla~\ref{tab:e5}): con $n=5$ el error baja un 36\,\%, en las
+dos familias. La dependencia en $n$ tiene forma de U, que refleja los dos
+efectos. Tras el primer paso, el error es 0,053, 0,029 y 0,026 con $n=2$, 5 y
+10, así que un paso más corto es más fácil de aprender. Pero el error crece casi
+linealmente a lo largo del despliegue (con $n=10$ pasa de 0,026 a 0,085), y con
+10 pasos la acumulación ya supera a la ventaja. El despliegue es estable: no
+aparece ningún valor no finito en 10 pasos, y la fracción de predicciones
+físicas sube al 97,5--98\,\%. La conservación no mejora: $\varepsilon_{\mathrm{cons}}$
+crece con cada paso y en $T$ queda del orden del directo. Una advertencia:
+con el mismo coste del solver y del optimizador, los modelos autorregresivos
+aprenden de $n$ veces más pares distintos, porque aprovechan las instantáneas
+intermedias. Parte de la mejora puede deberse a esa información adicional y no
+sólo a la descomposición en pasos.
+
+\paragraph{Conclusión.} Encadenar unos pocos pasos ($n\approx5$) es el mejor
+compromiso entre la facilidad de cada paso y la acumulación del error, con la
+ventaja añadida de mejorar la positividad. El precio es un coste de inferencia
+$n$ veces mayor, que se cuantifica en E7.
 
 \section{E6: casos fuera de distribución y variables de entrada}
 \label{sec:e6}

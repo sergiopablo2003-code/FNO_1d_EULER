@@ -902,3 +902,15 @@ verificaciones y errores detectados.
   - Sobreoscilación mediana de `p` en `T`: 0.058–0.069, frente a 0.080 del directo.
   - **Factor de confusión para el informe:** los modelos autorregresivos usan las instantáneas intermedias de `U_traj`, que salen gratis de las mismas 1000 simulaciones del solver, pero dan `n` veces más pares de entrenamiento distintos. Con el mismo coste de solver y de optimizador, ven más información que el directo, y eso puede explicar parte de la mejora.
   - Inferencia (tiempo total del despliegue): 11.8 / 20.1 / 36.4 / 75.1 ms, que crece con `n` (dato para E7; hay que volver a medirlo en reposo).
+
+### [2026-12-09] - Fase R2: redacción de E5 en el informe
+- **Prompt / Objetivo:** Redactar la sección E5 mientras se entrena E6. Decisión del usuario: opción (a), sólo texto y tabla, sin figura, para ahorrar espacio para E6 y E7.
+- **Cambios producidos:** `report/informe.tex` (sólo con el editor) y `report/informe.pdf`:
+  - Objetivo dividido en qué se mide y por qué: dos efectos opuestos (pasos más fáciles frente a acumulación del error y entradas fuera de distribución a partir del segundo paso);
+  - Montaje: pares a partir de las instantáneas intermedias, mismo presupuesto, entrenamiento de un paso y despliegue sin corregir estados no físicos;
+  - tabla `tab:e5` (L2 global y por familia, fracción física y `ε_cons(E)`), sin tiempos, que van a E7;
+  - Resultados con la forma de U en `n`, el crecimiento casi lineal del error, la estabilidad y la positividad, y la advertencia de que los modelos autorregresivos ven `n` veces más pares distintos.
+- **Verificación / Errores detectados:**
+  - Las cifras salen de `results/E5_direct_vs_autoregressive/metrics.json`.
+  - Compila sin avisos ni referencias rotas (17 páginas) y se revisó la maquetación en imagen.
+  - **Aviso de extensión:** E5 termina en la página 9 y la bibliografía pasa a la 10, así que **sólo queda ~1 página para E6, E7 y las conclusiones**. Casi seguro habrá que recortar E1–E5 para no pasar de 10 páginas.
