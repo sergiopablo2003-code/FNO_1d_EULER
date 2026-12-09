@@ -15,10 +15,10 @@ Uso::
 
     pytest && python run_all.py            # figuras a partir de resultados guardados
     python run_all.py --rerun              # recalcula todo
-    python run_all.py --stage data         # sólo una etapa (all, e1, data, e2, e3)
+    python run_all.py --stage data         # sólo una etapa (all, e1, data, e2, e3, e4)
 
 Las etapas de la Fase 4 (``e2``, ``e3``, ...) entrenan FNO en CPU (E2: unos 50 min; E3: unos 40)
-sólo si falta su ``metrics.json`` o con ``--rerun``.
+sólo si falta su ``metrics.json`` o con ``--rerun``. ``e4`` sólo evalúa los modelos de E3.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ from src.data.ood import OOD_NAMES, generate_ood_case  # noqa: E402
 from src.evaluation.figures import make_e1_figures  # noqa: E402
 from src.evaluation.solver_verification import run_e1  # noqa: E402
 from src.state import GasParams  # noqa: E402
-from src.training.experiments import load_split, run_e2, run_e3  # noqa: E402
+from src.training.experiments import load_split, run_e2, run_e3, run_e4  # noqa: E402
 
 ROOT: Path = Path(__file__).resolve().parent
 RESULTS_DIR: Path = ROOT / "results"
@@ -141,12 +141,34 @@ def stage_e3(rerun: bool) -> None:
               f"TV(p) {g['tv_ratio_p']['median']:.3f}, sobreoscilación p {g['overshoot_p']['median']:.3f}")
 
 
+def stage_e4(rerun: bool) -> None:
+    """E4: superresolución (256 -> 512, 1024) de los tres modelos de E3, sin reentrenar."""
+    print("[E4] superresolución")
+    out_dir = RESULTS_DIR / "E4_superresolution"
+
+    def run() -> dict:
+        e3_dir = RESULTS_DIR / "E3_fourier_modes"
+        e3 = json.loads((e3_dir / "metrics.json").read_text(encoding="utf-8"))
+        runs = {name: (r, RESULTS_DIR / r["reused_from"] if "reused_from" in r else e3_dir / name)
+                for name, r in e3["modes"].items()}
+        tests = {nx: load_split(DATA_DIR / f"test_{nx}.npz") for nx in NX_TESTS}
+        return run_e4(out_dir, runs, tests, GasParams(), nx_train=NX_TRAIN)
+
+    metrics = _load_or_run(out_dir / "metrics.json", rerun, run)
+    for nx, rep in metrics["solver_repeat"].items():
+        print(f"  solver 256 repetido, {nx}: L2 {rep['metrics']['all']['l2_total']['mean']:.4f}")
+    for name, r in metrics["runs"].items():
+        direct = ", ".join(f"{nx} {v['metrics']['all']['l2_total']['mean']:.4f}" for nx, v in r["nx"].items())
+        rep = ", ".join(f"{nx} {v['metrics']['all']['l2_total']['mean']:.4f}" for nx, v in r["fno_repeat"].items())
+        print(f"  {name} (k_c = {r['k_c']}): directo {direct} | 256 repetido {rep}")
+
+
 def main() -> None:
     """Ejecuta el pipeline completo en orden de fases."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--rerun", action="store_true",
                         help="recalcula todas las métricas en lugar de leer metrics.json")
-    parser.add_argument("--stage", choices=("all", "e1", "data", "e2", "e3"), default="all",
+    parser.add_argument("--stage", choices=("all", "e1", "data", "e2", "e3", "e4"), default="all",
                         help="etapa a ejecutar (por defecto, todas)")
     args = parser.parse_args()
     if args.stage in ("all", "e1"):
@@ -158,7 +180,9 @@ def main() -> None:
         stage_e2(args.rerun)
     if args.stage in ("all", "e3"):
         stage_e3(args.rerun)
-    # Fase 4: experimentos E4–E7                       -> pendiente
+    if args.stage in ("all", "e4"):
+        stage_e4(args.rerun)
+    # Fase 4: experimentos E5–E7                       -> pendiente
 
 
 if __name__ == "__main__":

@@ -276,3 +276,137 @@ def test_run_e3_rejects_reuse_under_wrong_mode_count(tmp_path: Path, monkeypatch
     train, test = _shock_dataset(4), _shock_dataset(4)
     with pytest.raises(ValueError):
         ex.run_e3(tmp_path / "E3", train, test, GAS, reuse={64: _reusable_run(tmp_path, train, test, 32)})
+
+
+# --- E4 ---------------------------------------------------------------------------------
+
+def _multires(n: int, nxs: tuple[int, ...] = (32, 64, 128)) -> dict[int, dict[str, np.ndarray]]:
+    """Las mismas ``n`` funciones suaves muestreadas en varias mallas, alineadas por semilla.
+
+    ``UT`` en cada malla es la traslación periódica de ``U0`` en una longitud fija
+    (``0.125``), así que también es la misma función continua en todas las mallas.
+    """
+    rng = np.random.default_rng(7)
+    params = [(rng.integers(1, 4), rng.uniform(0, 2 * np.pi, 3)) for _ in range(n)]
+    out = {}
+    for nx in nxs:
+        def state(shift: float) -> np.ndarray:
+            x = (np.arange(nx) + 0.5) / nx - shift
+            return np.stack([primitive_to_conservative(np.stack([
+                1.0 + 0.3 * np.sin(2 * np.pi * k * x + ph[0]), 0.5 * np.sin(2 * np.pi * k * x + ph[1]),
+                1.0 + 0.3 * np.cos(2 * np.pi * k * x + ph[2])]), GAS) for k, ph in params])
+        out[nx] = {"U0": state(0.0), "UT": state(0.125), "seeds": np.arange(n),
+                   "family": np.array(["riemann", "smooth"] * (n // 2))}
+    return out
+
+
+def test_upsample_repeat_conserves_and_inverts_block_average() -> None:
+    U = _dataset(3)["U0"]
+    for factor in (1, 2, 4):
+        fine = ex.upsample_repeat(U, factor)
+        assert fine.shape == (3, 3, NX * factor)
+        np.testing.assert_array_equal(fine.reshape(3, 3, NX, factor).mean(-1), U)
+        np.testing.assert_allclose(fine.mean(-1), U.mean(-1), rtol=1e-14)   # totales (redondeo de la media)
+    np.testing.assert_array_equal(ex.upsample_repeat(U, 1), U)
+    with pytest.raises(ValueError):
+        ex.upsample_repeat(U, 0)
+
+
+def test_e4_solver_floor_is_zero_when_truth_does_not_change_and_hand_value_otherwise(
+        tmp_path: Path) -> None:
+    """Suelo de E4: 0 si la verdad fina es la gruesa repetida; ``||δ||/||UT_fino||`` si se le suma ``δ``."""
+    tests = _multires(4, (32, 64))
+    tests[64]["UT"] = ex.upsample_repeat(tests[32]["UT"], 2)
+    tests[64]["U0"] = ex.upsample_repeat(tests[32]["U0"], 2)
+    out = ex.run_e4(tmp_path / "a", {}, tests, GAS, nx_train=32)
+    assert out["solver_repeat"]["nx64"]["metrics"]["all"]["l2_total"]["max"] == 0.0
+
+    delta = np.zeros_like(tests[64]["UT"])
+    delta[:, 0, ::2] = 1e-2                       # oscilación de rejilla en rho que la malla gruesa no ve
+    delta[:, 0, 1::2] = -1e-2
+    tests[64]["UT"] = tests[64]["UT"] + delta
+    out = ex.run_e4(tmp_path / "b", {}, tests, GAS, nx_train=32)
+    hand = np.linalg.norm(delta, axis=(1, 2)) / np.linalg.norm(tests[64]["UT"], axis=(1, 2))
+    assert out["solver_repeat"]["nx64"]["metrics"]["all"]["l2_total"]["mean"] == pytest.approx(hand.mean(), rel=1e-12)
+
+
+@pytest.fixture(scope="module")
+def tiny_run(tmp_path_factory: pytest.TempPathFactory) -> tuple[dict, Path]:
+    """Un FNO pequeño entrenado unos pasos en ``Nx = 32`` y guardado en disco."""
+    run_dir = tmp_path_factory.mktemp("E3") / "modes8"
+    data = _multires(8, (32,))[32]
+    summary = ex.run_training(TINY_MODEL, TrainConfig(epochs=5, batch_size=4, lr=1e-2, seed=0),
+                              data, data, run_dir, GAS)
+    return summary, run_dir
+
+
+def test_load_trained_model_reproduces_saved_predictions(tiny_run: tuple[dict, Path]) -> None:
+    summary, run_dir = tiny_run
+    model = ex.load_trained_model(summary, run_dir)
+    assert not model.training
+    with np.load(run_dir / "predictions.npz") as pred:
+        saved = pred["U_pred"]
+    U0 = torch.as_tensor(_multires(8, (32,))[32]["U0"], dtype=torch.float32)
+    with torch.no_grad():
+        again = np.concatenate([model(U0[i : i + 1]).numpy() for i in range(len(U0))])
+    np.testing.assert_array_equal(again, saved)
+
+
+def test_run_e4_outputs_and_consistency(tmp_path: Path, tiny_run: tuple[dict, Path]) -> None:
+    """Predicciones y JSON en cada malla; la de entrenamiento coincide con la evaluación original."""
+    tests = _multires(8)
+    out = ex.run_e4(tmp_path, {"modes8": tiny_run}, tests, GAS, nx_train=32)
+    entry = out["runs"]["modes8"]
+    assert entry["k_c"] == TINY_MODEL.n_modes // 2 and entry["source"].endswith("/modes8")
+    assert list(entry["nx"]) == ["nx32", "nx64", "nx128"]
+    assert list(entry["fno_repeat"]) == list(out["solver_repeat"]) == ["nx64", "nx128"]
+    for nx in (32, 64, 128):
+        with np.load(tmp_path / "modes8" / f"nx{nx}" / "predictions.npz") as pred:
+            assert pred["U_pred"].shape == (8, 3, nx) and pred["inference_times"].shape == (8,)
+            if nx == 32:
+                with np.load(tiny_run[1] / "predictions.npz") as original:
+                    np.testing.assert_array_equal(pred["U_pred"], original["U_pred"])
+    # fno_repeat: la predicción en 32 repetida, no la evaluación directa en la malla fina.
+    with np.load(tmp_path / "modes8" / "nx32" / "predictions.npz") as pred:
+        coarse = ex.upsample_repeat(pred["U_pred"], 4)
+    hand = np.linalg.norm(coarse - tests[128]["UT"], axis=(1, 2)) / np.linalg.norm(tests[128]["UT"], axis=(1, 2))
+    rep = entry["fno_repeat"]["nx128"]["metrics"]["all"]["l2_total"]["mean"]
+    assert rep == pytest.approx(hand.mean(), rel=1e-6)
+    assert rep != pytest.approx(entry["nx"]["nx128"]["metrics"]["all"]["l2_total"]["mean"], rel=1e-6)
+    # Sin choques en estos datos, la sobreoscilación es NaN (NaN != NaN): se compara el JSON serializado.
+    loaded = json.loads((tmp_path / "metrics.json").read_text(encoding="utf-8"))
+    assert json.dumps(loaded, sort_keys=True) == json.dumps(out, sort_keys=True)
+
+
+def test_run_e4_rejects_misaligned_or_incomplete_tests(tmp_path: Path) -> None:
+    tests = _multires(4, (32, 64))
+    bad_seeds = {32: tests[32], 64: dict(tests[64], seeds=tests[64]["seeds"][::-1])}
+    with pytest.raises(ValueError):
+        ex.run_e4(tmp_path, {}, bad_seeds, GAS, nx_train=32)
+    with pytest.raises(ValueError):
+        ex.run_e4(tmp_path, {}, {64: tests[64]}, GAS, nx_train=32)
+    with pytest.raises(ValueError):
+        ex.run_e4(tmp_path, {}, {32: tests[32], 48: _multires(4, (48,))[48]}, GAS, nx_train=32)
+
+
+def test_constant_output_operator_is_discretization_invariant(tmp_path: Path) -> None:
+    """Un FNO con todos los pesos a 0 devuelve la media de salida: idéntica en cualquier malla."""
+    model = NormalizedFNO1d(TINY_MODEL)
+    data = _multires(4)
+    model.fit_normalizers(torch.as_tensor(data[32]["U0"], dtype=torch.float32),
+                          torch.as_tensor(data[32]["UT"], dtype=torch.float32))
+    with torch.no_grad():
+        for p in model.fno.parameters():
+            p.zero_()
+    torch.save(model.state_dict(), tmp_path / "model.pt")
+    summary = {"model_config": ex.asdict(TINY_MODEL)}
+    out = ex.run_e4(tmp_path / "E4", {"zero": (summary, tmp_path)}, data, GAS, nx_train=32)
+    preds = {}
+    for nx in (32, 64, 128):
+        with np.load(tmp_path / "E4" / "zero" / f"nx{nx}" / "predictions.npz") as p:
+            preds[nx] = p["U_pred"]
+    mean = model.out_norm.mean.numpy()[0, :, 0]
+    for nx, U in preds.items():
+        np.testing.assert_allclose(U, np.broadcast_to(mean[None, :, None], U.shape), rtol=1e-6)
+    direct, repeat = out["runs"]["zero"]["nx"]["nx128"], out["runs"]["zero"]["fno_repeat"]["nx128"]
+    assert direct["metrics"]["all"]["l2_total"]["mean"] == pytest.approx(repeat["metrics"]["all"]["l2_total"]["mean"])

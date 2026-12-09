@@ -206,3 +206,86 @@ def run_e3(out_dir: Path, train: dict[str, np.ndarray], test: dict[str, np.ndarr
         result["modes"][f"modes{m}"] = summary
     (out_dir / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result
+
+
+def load_trained_model(summary: dict, run_dir: Path) -> NormalizedFNO1d:
+    """Reconstruye un FNO entrenado a partir de su resumen (``model_config``) y su ``model.pt``."""
+    model = NormalizedFNO1d(FNO1dConfig(**summary["model_config"]))
+    model.load_state_dict(torch.load(run_dir / "model.pt", weights_only=True))
+    return model.eval()
+
+
+def upsample_repeat(U: FloatArray, factor: int) -> FloatArray:
+    """Pasa ``(N, 3, Nx)`` a ``(N, 3, factor·Nx)`` repitiendo cada celda (constante a trozos).
+
+    Conserva exactamente las medias de celda y los totales: es la forma más
+    simple de llevar una solución gruesa a la malla fina (referencia de E4).
+    """
+    if factor < 1:
+        raise ValueError(f"factor debe ser >= 1, recibido {factor}")
+    return np.repeat(np.asarray(U), factor, axis=-1)
+
+
+def _full_report(U_pred: FloatArray, test: dict[str, np.ndarray], gas: GasParams) -> dict:
+    """Métricas físicas y de Gibbs de unas predicciones frente a un conjunto de test."""
+    return {"metrics": evaluate_predictions(U_pred, test["U0"], test["UT"], test["family"], gas),
+            "gibbs": gibbs_report(U_pred, test["UT"], test["family"], gas)}
+
+
+def run_e4(out_dir: Path, runs: dict[str, tuple[dict, Path]], tests: dict[int, dict[str, np.ndarray]],
+           gas: GasParams, nx_train: int = 256) -> dict:
+    """E4: superresolución sin reentrenar (evaluar en mallas más finas que la de entrenamiento).
+
+    Para cada modelo entrenado en ``nx_train`` y cada malla de ``tests`` (alineadas
+    por semilla), evalúa el FNO directamente en esa malla y guarda
+    ``out_dir/<run>/nx<Nx>/predictions.npz``. En las mallas finas añade dos
+    referencias que repiten celdas de ``nx_train``:
+
+    * ``solver_repeat``: verdad del solver en ``nx_train``. Su error es el suelo
+      debido a que la propia verdad cambia al refinar (no a ningún modelo).
+    * ``<run>/fno_repeat``: predicción del FNO en ``nx_train``. Si evaluar el
+      FNO en la malla fina no la mejora, la superresolución no aporta nada
+      frente a interpolar.
+
+    Args:
+        runs: ``nombre -> (resumen del run, carpeta con model.pt)``.
+        tests: ``Nx -> conjunto`` (``U0``, ``UT``, ``family``, ``seeds``); debe
+            incluir ``nx_train``.
+
+    Returns:
+        ``{"solver_repeat": {"nx512": ...}, "runs": {nombre: {"k_c", "source",
+        "nx": {"nx256": ...}, "fno_repeat": {"nx512": ...}}}}``. Escribe
+        ``out_dir/metrics.json``.
+    """
+    if nx_train not in tests:
+        raise ValueError(f"tests debe incluir la malla de entrenamiento {nx_train}")
+    base = tests[nx_train]
+    for nx, test in tests.items():
+        if nx % nx_train or not np.array_equal(test["seeds"], base["seeds"]):
+            raise ValueError(f"el test de Nx = {nx} no está alineado con el de Nx = {nx_train}")
+    fine = sorted(nx for nx in tests if nx != nx_train)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result: dict = {"nx_train": nx_train,
+                    "solver_repeat": {f"nx{nx}": _full_report(upsample_repeat(base["UT"], nx // nx_train),
+                                                              tests[nx], gas) for nx in fine},
+                    "runs": {}}
+    for name, (summary, run_dir) in runs.items():
+        model = load_trained_model(summary, run_dir)
+        entry: dict = {"k_c": summary["model_config"]["n_modes"] // 2,
+                       "source": f"{run_dir.parent.name}/{run_dir.name}", "nx": {}, "fno_repeat": {}}
+        preds: dict[int, np.ndarray] = {}
+        for nx in sorted(tests):
+            ev = evaluate_model(model, tests[nx]["U0"], tests[nx]["UT"])
+            preds[nx] = ev["U_pred"]
+            nx_dir = out_dir / name / f"nx{nx}"
+            nx_dir.mkdir(parents=True, exist_ok=True)
+            np.savez_compressed(nx_dir / "predictions.npz", U_pred=ev["U_pred"],
+                                inference_times=ev["inference_times"])
+            entry["nx"][f"nx{nx}"] = dict(_full_report(ev["U_pred"], tests[nx], gas),
+                                          inference_time_mean_s=float(np.mean(ev["inference_times"])))
+        for nx in fine:
+            entry["fno_repeat"][f"nx{nx}"] = _full_report(upsample_repeat(preds[nx_train], nx // nx_train),
+                                                          tests[nx], gas)
+        result["runs"][name] = entry
+    (out_dir / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    return result
