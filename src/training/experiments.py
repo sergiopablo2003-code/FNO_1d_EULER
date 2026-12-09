@@ -38,6 +38,7 @@ BASE_MODEL = FNO1dConfig(in_channels=3, out_channels=3, n_modes=32, hidden_chann
 BASE_TRAIN = TrainConfig(epochs=200, batch_size=32, lr=1e-3, weight_decay=1e-4, seed=0)
 TARGET_STEPS: int = 6400
 E2_SIZES: tuple[int, ...] = (100, 300, 1000)
+E3_MODES: tuple[int, ...] = (16, 32, 64)   # k_c = n_modes / 2 = 8, 16, 32 (decisión de la Fase 4.1)
 
 
 def load_split(path: Path) -> dict[str, np.ndarray]:
@@ -147,5 +148,61 @@ def run_e2(out_dir: Path, train: dict[str, np.ndarray], test: dict[str, np.ndarr
         subset = {"U0": train["U0"][:n], "UT": train["UT"][:n]}
         cfg = replace(base_train, epochs=epochs_for_steps(n, base_train.batch_size, target_steps))
         result["runs"][f"n{n}"] = run_training(model_cfg, cfg, subset, test, out_dir / f"n{n}", gas)
+    (out_dir / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    return result
+
+
+def gibbs_report(U_pred: FloatArray, UT: FloatArray, family: np.ndarray, gas: GasParams) -> dict:
+    """Variación total relativa y sobreoscilación junto a los choques, resumidas (E3)."""
+    tv = metrics.total_variation_ratio(U_pred, UT, gas)
+    over = metrics.shock_overshoot(U_pred, UT, gas)
+    per_sample = {f"tv_ratio_{k}": tv[:, i] for i, k in enumerate(metrics.GIBBS_KEYS)}
+    per_sample.update({f"overshoot_{k}": over[:, i] for i, k in enumerate(metrics.GIBBS_KEYS)})
+    return metrics.summarize(per_sample, family)
+
+
+def run_e3(out_dir: Path, train: dict[str, np.ndarray], test: dict[str, np.ndarray],
+           gas: GasParams, modes: tuple[int, ...] = E3_MODES,
+           reuse: dict[int, tuple[dict, Path]] | None = None,
+           base_train: TrainConfig = BASE_TRAIN, target_steps: int = TARGET_STEPS) -> dict:
+    """E3: error, oscilaciones de Gibbs y nitidez frente al número de modos de Fourier.
+
+    Entrena con todo ``train`` un modelo por cada ``n_modes`` (el resto de la
+    arquitectura es ``BASE_MODEL``), con el mismo presupuesto de pasos que E2.
+
+    Args:
+        reuse: ``n_modes -> (resumen del run, carpeta del run)`` de un
+            experimento anterior con la MISMA configuración (por ejemplo, el
+            ``n1000`` de E2 para ``n_modes = 32``). Se comprueba que modelo,
+            entrenamiento y tamaño coinciden; si no, ``ValueError``.
+
+    Returns:
+        ``{"modes": {"modes16": {...}, ...}}``; cada run añade ``k_c`` y
+        ``gibbs`` (ver :func:`gibbs_report`). Escribe ``out_dir/metrics.json``.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    reuse = reuse or {}
+    n = int(train["U0"].shape[0])
+    train_cfg = replace(base_train, epochs=epochs_for_steps(n, base_train.batch_size, target_steps))
+    result: dict = {"target_steps": target_steps,
+                    "gibbs_truth_vs_truth": gibbs_report(test["UT"], test["UT"], test["family"], gas),
+                    "modes": {}}
+    for m in modes:
+        model_cfg = replace(BASE_MODEL, n_modes=m)
+        if m in reuse:
+            summary, run_dir = reuse[m]
+            same = (summary["model_config"] == asdict(model_cfg)
+                    and summary["train_config"] == asdict(train_cfg) and summary["n_train"] == n)
+            if not same:
+                raise ValueError(f"el run reutilizado para n_modes = {m} no tiene la misma configuración")
+            summary = dict(summary, reused_from=f"{run_dir.parent.name}/{run_dir.name}")
+        else:
+            run_dir = out_dir / f"modes{m}"
+            summary = run_training(model_cfg, train_cfg, train, test, run_dir, gas)
+        with np.load(run_dir / "predictions.npz") as pred:
+            U_pred = pred["U_pred"]
+        summary["k_c"] = m // 2
+        summary["gibbs"] = gibbs_report(U_pred, test["UT"], test["family"], gas)
+        result["modes"][f"modes{m}"] = summary
     (out_dir / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result

@@ -15,9 +15,9 @@ Uso::
 
     pytest && python run_all.py            # figuras a partir de resultados guardados
     python run_all.py --rerun              # recalcula todo
-    python run_all.py --stage data         # sólo una etapa (all, e1, data, e2)
+    python run_all.py --stage data         # sólo una etapa (all, e1, data, e2, e3)
 
-Las etapas de la Fase 4 (``e2``, ...) entrenan FNO en CPU (E2: unos 50 min)
+Las etapas de la Fase 4 (``e2``, ``e3``, ...) entrenan FNO en CPU (E2: unos 50 min; E3: unos 40)
 sólo si falta su ``metrics.json`` o con ``--rerun``.
 """
 
@@ -44,7 +44,7 @@ from src.data.ood import OOD_NAMES, generate_ood_case  # noqa: E402
 from src.evaluation.figures import make_e1_figures  # noqa: E402
 from src.evaluation.solver_verification import run_e1  # noqa: E402
 from src.state import GasParams  # noqa: E402
-from src.training.experiments import load_split, run_e2  # noqa: E402
+from src.training.experiments import load_split, run_e2, run_e3  # noqa: E402
 
 ROOT: Path = Path(__file__).resolve().parent
 RESULTS_DIR: Path = ROOT / "results"
@@ -121,12 +121,32 @@ def stage_e2(rerun: bool) -> None:
         print(f"  {name}: L2 medio {l2:.4f}  ({r['train_time_s']:.0f} s de entrenamiento)")
 
 
+def stage_e3(rerun: bool) -> None:
+    """E3: modos de Fourier (k_c = 8, 16, 32); reutiliza el modelo n1000 de E2 para k_c = 16."""
+    print("[E3] modos de Fourier")
+    out_dir = RESULTS_DIR / "E3_fourier_modes"
+
+    def run() -> dict:
+        e2_dir = RESULTS_DIR / "E2_dataset_size"
+        e2 = json.loads((e2_dir / "metrics.json").read_text(encoding="utf-8"))
+        train = load_split(DATA_DIR / f"train_{NX_TRAIN}.npz")
+        test = load_split(DATA_DIR / f"test_{NX_TRAIN}.npz")
+        return run_e3(out_dir, train, test, GasParams(),
+                      reuse={32: (e2["runs"]["n1000"], e2_dir / "n1000")})
+
+    metrics = _load_or_run(out_dir / "metrics.json", rerun, run)
+    for name, r in metrics["modes"].items():
+        a, g = r["metrics"]["all"], r["gibbs"]["all"]
+        print(f"  {name} (k_c = {r['k_c']}): L2 {a['l2_total']['mean']:.4f}, "
+              f"TV(p) {g['tv_ratio_p']['median']:.3f}, sobreoscilación p {g['overshoot_p']['median']:.3f}")
+
+
 def main() -> None:
     """Ejecuta el pipeline completo en orden de fases."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--rerun", action="store_true",
                         help="recalcula todas las métricas en lugar de leer metrics.json")
-    parser.add_argument("--stage", choices=("all", "e1", "data", "e2"), default="all",
+    parser.add_argument("--stage", choices=("all", "e1", "data", "e2", "e3"), default="all",
                         help="etapa a ejecutar (por defecto, todas)")
     args = parser.parse_args()
     if args.stage in ("all", "e1"):
@@ -136,7 +156,9 @@ def main() -> None:
         stage_data(args.rerun)
     if args.stage in ("all", "e2"):
         stage_e2(args.rerun)
-    # Fase 4: experimentos E3–E7                       -> pendiente
+    if args.stage in ("all", "e3"):
+        stage_e3(args.rerun)
+    # Fase 4: experimentos E4–E7                       -> pendiente
 
 
 if __name__ == "__main__":

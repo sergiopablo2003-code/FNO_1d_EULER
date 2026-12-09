@@ -188,3 +188,91 @@ def test_run_e2_rejects_size_larger_than_train(tmp_path: Path) -> None:
 def test_dataset_helper_is_physical() -> None:
     """Salvaguarda de los datos sintéticos: todas las muestras son físicas."""
     assert is_physical(_dataset(10)["U0"], GAS)
+
+
+# --- E3 ---------------------------------------------------------------------------------
+
+def _shock_dataset(n: int) -> dict[str, np.ndarray]:
+    """Estados con un choque (franja que avanza contra el gas en reposo) en posiciones distintas."""
+    x = (np.arange(NX) + 0.5) / NX
+    U = []
+    for i in range(n):
+        a = 0.1 + 0.05 * i
+        inside = (x > a) & (x < a + 0.4)
+        U.append(primitive_to_conservative(np.stack([np.where(inside, 1.0, 0.5), np.where(inside, 0.5, -0.5),
+                                                     np.where(inside, 2.0, 1.0)]), GAS))
+    U0 = np.stack(U)
+    return {"U0": U0, "UT": U0.copy(), "family": np.array(["riemann", "smooth"] * (n // 2))}
+
+
+def _fake_training(calls: list) -> callable:
+    """Sustituto de ``run_training``: guarda ``U_pred = UT`` (predicción perfecta) sin entrenar."""
+    def fake(model_cfg, train_cfg, train, test, run_dir, gas):  # noqa: ANN001
+        calls.append((model_cfg, train_cfg))
+        run_dir.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(run_dir / "predictions.npz", U_pred=test["UT"],
+                            inference_times=np.ones(len(test["UT"])))
+        return {"model_config": ex.asdict(model_cfg), "train_config": ex.asdict(train_cfg),
+                "n_train": int(train["U0"].shape[0])}
+    return fake
+
+
+def _reusable_run(tmp_path: Path, train: dict, test: dict, n_modes: int, **overrides) -> tuple[dict, Path]:
+    """Run anterior en ``E2/n1000`` cuya predicción es ``UT`` con ``E`` (y por tanto ``p``) un 30 % mayor.
+
+    Con ``u`` y ``rho`` iguales, ``p`` sube un 30 %: en la meseta alta (``p = 2``)
+    sobresale ``0.6`` por encima del rango local, y ``Δp = 1`` => sobreoscilación ``0.6``.
+    """
+    run_dir = tmp_path / "E2" / "n1000"
+    run_dir.mkdir(parents=True)
+    pred = test["UT"].copy()
+    kinetic = 0.5 * pred[:, 1] ** 2 / pred[:, 0]
+    pred[:, 2] = kinetic + 1.3 * (pred[:, 2] - kinetic)
+    np.savez_compressed(run_dir / "predictions.npz", U_pred=pred, inference_times=np.ones(len(pred)))
+    cfg = ex.replace(ex.BASE_TRAIN, epochs=ex.epochs_for_steps(len(train["U0"]), 32, ex.TARGET_STEPS))
+    summary = {"model_config": ex.asdict(ex.replace(ex.BASE_MODEL, n_modes=n_modes)),
+               "train_config": ex.asdict(cfg), "n_train": len(train["U0"])}
+    summary.update(overrides)
+    return summary, run_dir
+
+
+def test_run_e3_trains_missing_modes_and_reuses_the_matching_run(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Entrena sólo 16 y 64; el run de 32 se reutiliza y sus métricas de Gibbs salen de SUS predicciones."""
+    calls: list = []
+    monkeypatch.setattr(ex, "run_training", _fake_training(calls))
+    train, test = _shock_dataset(4), _shock_dataset(4)
+    reused = _reusable_run(tmp_path, train, test, 32)
+    result = ex.run_e3(tmp_path / "E3", train, test, GAS, reuse={32: reused})
+
+    assert [c[0].n_modes for c in calls] == [16, 64]
+    assert all(c[1].epochs == ex.epochs_for_steps(4, 32, ex.TARGET_STEPS) for c in calls)
+    assert list(result["modes"]) == ["modes16", "modes32", "modes64"]
+    assert [r["k_c"] for r in result["modes"].values()] == [8, 16, 32]
+    assert result["modes"]["modes32"]["reused_from"] == "E2/n1000"
+    perfect, reused_g = result["modes"]["modes16"]["gibbs"]["all"], result["modes"]["modes32"]["gibbs"]["all"]
+    assert perfect["tv_ratio_p"]["max"] == pytest.approx(1.0) and perfect["overshoot_p"]["max"] == 0.0
+    assert reused_g["overshoot_p"]["mean"] == pytest.approx(0.6, rel=1e-9)   # predicciones del run reutilizado
+    assert reused_g["overshoot_rho"]["max"] == 0.0 and reused_g["tv_ratio_p"]["mean"] == pytest.approx(1.3)
+    truth = result["gibbs_truth_vs_truth"]["all"]
+    assert truth["overshoot_rho"]["max"] == 0.0 and truth["tv_ratio_rho"]["mean"] == pytest.approx(1.0)
+    assert json.loads((tmp_path / "E3" / "metrics.json").read_text(encoding="utf-8")) == result
+
+
+@pytest.mark.parametrize("override", [{"n_train": 3}, {"model_config": {"n_modes": 32}},
+                                      {"train_config": {"epochs": 1}}])
+def test_run_e3_rejects_reuse_with_different_configuration(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, override: dict) -> None:
+    monkeypatch.setattr(ex, "run_training", _fake_training([]))
+    train, test = _shock_dataset(4), _shock_dataset(4)
+    reused = _reusable_run(tmp_path, train, test, 32, **override)
+    with pytest.raises(ValueError):
+        ex.run_e3(tmp_path / "E3", train, test, GAS, reuse={32: reused})
+
+
+def test_run_e3_rejects_reuse_under_wrong_mode_count(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un run de ``n_modes = 32`` no puede hacerse pasar por el de 64."""
+    monkeypatch.setattr(ex, "run_training", _fake_training([]))
+    train, test = _shock_dataset(4), _shock_dataset(4)
+    with pytest.raises(ValueError):
+        ex.run_e3(tmp_path / "E3", train, test, GAS, reuse={64: _reusable_run(tmp_path, train, test, 32)})

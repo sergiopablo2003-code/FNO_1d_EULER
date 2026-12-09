@@ -735,3 +735,43 @@ verificaciones y errores detectados.
   - **Hallazgo (positividad):** con `N = 1000`, 11 de 200 predicciones (5.5 %) son no físicas, todas de la familia A: 11 con `p < 0` y 2 también con `rho < 0`. Son muestras cuya verdad tiene presiones muy bajas (`p_min` entre 0.01 y 0.15). La fracción baja con `N` (13 % con `N = 100`, 9 % con `N = 300`). Es relevante para E6 (Lax y Shu-Osher) y para el informe.
   - Sobreajuste: la pérdida final de entrenamiento (en el espacio normalizado) es 0.012 con `N = 100` frente a 0.055 con `N = 1000`, mientras que el error de test es el contrario. Con pocos datos, el modelo memoriza.
   - Tiempos en CPU: entre 958 y 1184 s de entrenamiento por modelo y entre 8 y 12 ms de inferencia por muestra, frente a 0.08 s del solver en 256 celdas (datos para E7).
+
+### [2026-12-09] - Fase 4.3: E3 (modos de Fourier), métricas de Gibbs y nitidez
+- **Prompt / Objetivo:** E3 con `k_c` = 8, 16 y 32 (`n_modes` = 16, 32, 64), `N = 1000`. Decisiones del usuario:
+  - métricas 1 + 2: cociente de variación total y sobreoscilación local junto a los choques;
+  - reutilizar el modelo `n1000` de E2 para `n_modes = 32`;
+  - los 3 archivos en un solo turno;
+  - tras la validación, la ventana de la sobreoscilación se define como **longitud física** `δ = 0.078`.
+- **Cambios producidos:**
+  - `src/evaluation/metrics.py`:
+    - `total_variation_ratio`: `TV(pred)/TV(true)` periódica de `rho` y `p`;
+    - `shock_centers`: choques de la verdad con el criterio de `audit.py`, incluido el desempate del Error 15;
+    - `shock_overshoot`: el peor choque de cada muestra, con ventana `round(δ·Nx)` y `NaN` si no hay choques;
+    - `_stats` ignora los `NaN` y añade `n_valid`.
+  - `src/training/experiments.py`: `gibbs_report` y `run_e3`. `run_e3` reutiliza un run sólo si coinciden modelo, entrenamiento y `N`; si no, lanza `ValueError`. Guarda también la verdad frente a sí misma como control.
+  - `run_all.py`: etapa `--stage e3`.
+  - Tests: `tests/test_metrics.py` (+14) y `tests/test_experiments.py` (+5). Cubren:
+    - la constante de Wilbraham-Gibbs (≈ 0.0895) en un escalón truncado con `k_c` = 8, 16 y 32;
+    - la independencia de la resolución (256 frente a 1024);
+    - sobrepicos y picos colocados a mano con su valor exacto, y el peor de dos choques;
+    - la media móvil, que no aumenta la variación total (cociente ≤ 1);
+    - `NaN` sin choques y ventana degenerada;
+    - en `run_e3`: reutilización, rechazo de configuraciones distintas y que las métricas salen de las predicciones del run reutilizado.
+  - `results/E3_fourier_modes/metrics.json` (versionado).
+- **Verificación / Errores detectados:**
+  - **Error 18 (ventana de Gibbs ciega para `k_c` bajo):** la primera versión usaba una ventana fija de ±8 celdas, elegida sin justificar. La validación con un escalón truncado dio sobreoscilación **0** con `k_c = 8`, frente al 0.09 teórico. El primer lóbulo de Gibbs está a `Nx/(2 k_c)` = 16 celdas del salto, fuera de la ventana: E3 no habría visto el fenómeno justo donde es más ancho. Además, una ventana en celdas se encoge físicamente al refinar, lo que habría falseado E4. Se barrieron ventanas de 8 a 32 celdas: desde 16, los tres `k_c` dan el valor teórico. El usuario aprobó `δ = 0.078`, es decir 1.25 · 1/16, o ±20 celdas en 256. Si se vuelve a la ventana fija de 8 celdas, fallan 7 tests.
+  - Tres errores propios en los tests, ninguno en el código:
+    - el pico de densidad no actualizaba `rho u`;
+    - el helper de truncado indexaba el eje del lote;
+    - se esperaba sobreoscilación en una traslación pura, que nunca se sale del rango local.
+  - Test de mutación con 8 fallos: ventana fija, variación total no periódica, sensor sin compresión, `NaN` no filtrados, reutilización sin comprobar y `k_c` mal calculado, detectados. **Sobrevivió** cambiar "peor choque" por "media de los choques", porque todas las muestras de los tests tenían un solo choque. Se añadió un caso con dos choques y ahora se detecta.
+  - `pytest`: 262 passed.
+  - **Resultados de E3** (`test_256`, 200 muestras, todas con al menos un choque; `k_c` = 8 / 16 / 32):
+    - L2 medio: 0.1108 / 0.1105 / 0.1118. **El error no depende de `k_c`** (las diferencias, ~1 %, están por debajo de la variabilidad esperable entre semillas, que no se ha medido);
+    - pérdida final de entrenamiento: 0.063 / 0.055 / 0.047. Más modos ajustan mejor el entrenamiento pero no el test (sobreajuste leve);
+    - sobreoscilación mediana de `p`: 0.092 / 0.080 / 0.089. Es del orden de la constante de Gibbs (0.0895) y no baja con `k_c`, como predice la teoría: truncar más alto estrecha las oscilaciones pero no reduce su amplitud;
+    - TV mediana de `p`: 1.041 / 1.040 / 1.032 (familia A: 1.16–1.20; familia B: 1.005–1.018);
+    - fracción física: 93.0 / 94.5 / 93.5 %. Conservación de `rho`: 1.8e-2 / 1.7e-2 / 1.3e-2;
+    - coste: 198 723 / 329 795 / 591 939 parámetros, 881 / 1184 / 1380 s de entrenamiento y 6.5 / 11.8 / 18.0 ms de inferencia por muestra.
+  - Interpretación: en el FNO, `k_c` sólo trunca la parte espectral de cada capa. El camino local (`W`) y las no linealidades generan frecuencias por encima de `k_c`, así que la resolución de salida no queda limitada a `k_c`. Esto explica que `k_c = 8` ya resuelva los choques igual de bien.
+  - En la familia A, la sobreoscilación de `rho` tiene mediana 0.24 y p95 de hasta 1.8. Valores mayores que 1 aparecen cuando el salto local de la verdad es pequeño (choques débiles) y el error de la predicción es grande, por ejemplo una discontinuidad de contacto desplazada dentro de la ventana. Por eso conviene reportar la mediana.
