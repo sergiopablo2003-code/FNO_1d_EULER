@@ -1003,3 +1003,18 @@ verificaciones y errores detectados.
   - Al redactar se corrigió también una afirmación mía anterior: el solver **no** escala medido como `N_x^2`. De 256 a 1024 celdas crece ×5,8, no ×16, probablemente porque en mallas pequeñas pesa el coste fijo de Python. En el texto se dan los factores medidos (solver ×5,8 y FNO ×1,7).
   - Compila sin avisos; 18 páginas.
   - **Exceso de extensión:** el cuerpo ocupa ahora 10 páginas completas y la bibliografía cae sola en la 11, con las conclusiones todavía pendientes. Hay que recortar ~0,6 páginas (R3c).
+
+### [2026-12-09] - Fase R3c: recortes para el límite de páginas y conclusiones
+- **Prompt / Objetivo:** Aplicar los cuatro recortes aprobados y escribir las conclusiones.
+- **Cambios producidos:** `report/informe.tex` (sólo con el editor) y `report/informe.pdf`:
+  1. Se quita la figura de perfiles de Sod de E1. Su descripción (rarefacción limpia, choque de unas 2 celdas, contacto de 4–6) queda en una frase de Resultados.
+  2. Se quitan las columnas de `ε_cons` de las tablas de E2 y E5; los valores pasan al texto.
+  3. El Montaje de E1 queda condensado: los estados, `x0` y `t` ya están en la tabla de Toro.
+  4. La tabla de E4 se integra en el texto de Resultados.
+  - **Conclusiones** nuevas:
+    - cuatro puntos (precisión, invarianza de discretización, garantías físicas y coste);
+    - un párrafo de respuesta a si compensa el FNO, con la conclusión aprobada (no compensa en este montaje 1D en CPU; el balance mejora con el coste del solver; 2D/3D y GPU, sin medir; papel de cribado rápido);
+    - las extensiones naturales.
+- **Verificación / Errores detectados:**
+  - Ninguna referencia queda colgando a `fig:sod` ni a `tab:e4`. Compila sin avisos; 18 páginas.
+  - **Sigue habiendo exceso:** las Conclusiones terminan en la p. 10, pero cinco de las seis referencias de la bibliografía pasan a la p. 11 (~0,25 páginas). Queda pendiente decidir si la bibliografía cuenta para el límite de 10 páginas y, si cuenta, cómo recuperar ese espacio.
