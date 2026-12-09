@@ -15,7 +15,10 @@ Uso::
 
     pytest && python run_all.py            # figuras a partir de resultados guardados
     python run_all.py --rerun              # recalcula todo
-    python run_all.py --stage data         # sólo una etapa (all, e1, data)
+    python run_all.py --stage data         # sólo una etapa (all, e1, data, e2)
+
+Las etapas de la Fase 4 (``e2``, ...) entrenan FNO en CPU (E2: unos 50 min)
+sólo si falta su ``metrics.json`` o con ``--rerun``.
 """
 
 from __future__ import annotations
@@ -41,6 +44,7 @@ from src.data.ood import OOD_NAMES, generate_ood_case  # noqa: E402
 from src.evaluation.figures import make_e1_figures  # noqa: E402
 from src.evaluation.solver_verification import run_e1  # noqa: E402
 from src.state import GasParams  # noqa: E402
+from src.training.experiments import load_split, run_e2  # noqa: E402
 
 ROOT: Path = Path(__file__).resolve().parent
 RESULTS_DIR: Path = ROOT / "results"
@@ -99,12 +103,30 @@ def stage_data(rerun: bool) -> None:
     print(f"  total {time.perf_counter() - t0:.0f} s")
 
 
+def stage_e2(rerun: bool) -> None:
+    """E2: error del FNO frente al tamaño del conjunto de entrenamiento (100, 300, 1000)."""
+    print("[E2] tamaño del conjunto de entrenamiento")
+    out_dir = RESULTS_DIR / "E2_dataset_size"
+
+    def run() -> dict:
+        train = load_split(DATA_DIR / f"train_{NX_TRAIN}.npz")
+        test = load_split(DATA_DIR / f"test_{NX_TRAIN}.npz")
+        return run_e2(out_dir, train, test, GasParams())
+
+    metrics = _load_or_run(out_dir / "metrics.json", rerun, run)
+    base = metrics["baseline_persistence"]["all"]["l2_total"]["mean"]
+    print(f"  referencia U_pred = U0: L2 medio {base:.4f}")
+    for name, r in metrics["runs"].items():
+        l2 = r["metrics"]["all"]["l2_total"]["mean"]
+        print(f"  {name}: L2 medio {l2:.4f}  ({r['train_time_s']:.0f} s de entrenamiento)")
+
+
 def main() -> None:
     """Ejecuta el pipeline completo en orden de fases."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--rerun", action="store_true",
                         help="recalcula todas las métricas en lugar de leer metrics.json")
-    parser.add_argument("--stage", choices=("all", "e1", "data"), default="all",
+    parser.add_argument("--stage", choices=("all", "e1", "data", "e2"), default="all",
                         help="etapa a ejecutar (por defecto, todas)")
     args = parser.parse_args()
     if args.stage in ("all", "e1"):
@@ -112,7 +134,9 @@ def main() -> None:
     # Fase 2: la figura del apéndice (fno_toy_superres.pdf) se integrará en la Fase 5
     if args.stage in ("all", "data"):
         stage_data(args.rerun)
-    # Fase 4: experimentos E2–E7                       -> pendiente
+    if args.stage in ("all", "e2"):
+        stage_e2(args.rerun)
+    # Fase 4: experimentos E3–E7                       -> pendiente
 
 
 if __name__ == "__main__":

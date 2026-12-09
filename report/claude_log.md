@@ -704,3 +704,34 @@ verificaciones y errores detectados.
   - Coste medido antes de planificar: ~5 s por época con 1000 muestras en CPU, prácticamente igual para `n_modes` de 16 a 64.
   - Test de mutación con 4 fallos: escala `|∫q(0)|` (3 tests fallan), deriva escalada con `Nx` (1) y L2 por canal normalizado con la norma global (4), detectados. **Sobrevivió** quitar la comprobación de finitud en `positivity_report`: un `NaN` ya da `p_min = NaN` y la comparación falla igual, así que el test no la distinguía. El caso que sí escapa es `E = inf`, que da `p = +inf > 0`. Se añadió al test y ahora se detecta.
   - `pytest`: 225 passed (209 anteriores + 16 nuevos).
+
+### [2026-12-09] - Fase 4.2: ejecutor de experimentos y E2 (tamaño del conjunto de entrenamiento)
+- **Prompt / Objetivo:** Ejecutor común de los experimentos y E2 con `N` = 100, 300 y 1000. Decisiones del usuario:
+  - (a) una subcarpeta por entrenamiento, con `predictions.npz` y `model.pt` estándar, y un único `metrics.json` en la raíz del experimento;
+  - (a) el mismo número de pasos del optimizador (6400) para todos los tamaños.
+- **Cambios producidos:**
+  - `src/training/experiments.py` (nuevo):
+    - `BASE_MODEL` (`n_modes = 32`, 64 canales, 4 capas) y `BASE_TRAIN` (Adam, lr 1e-3, coseno, lotes de 32, semilla 0);
+    - `load_split`, `epochs_for_steps` (1600, 640 y 200 épocas = 6400 pasos) y `evaluate_predictions` (métricas de la 4.1);
+    - `run_training`: entrena, evalúa y guarda `model.pt` y `predictions.npz`;
+    - `run_e2`: subconjuntos con las N primeras muestras (50/50) y la referencia de persistencia `U_pred = U0`.
+  - `run_all.py`: etapa `--stage e2`, que lee `metrics.json` si existe (salvo con `--rerun`).
+  - `tests/test_experiments.py` (nuevo, 18 tests con `Nx = 32`): presupuesto de pasos mínimo, persistencia que conserva exactamente con su L2 calculado a mano, checkpoint que reproduce `U_pred` bit a bit, reproducibilidad con semilla, aprendizaje de una traslación periódica, subconjuntos y presupuesto de `run_e2` (con `monkeypatch`).
+  - `results/E2_dataset_size/metrics.json` (versionado). Los `model.pt` y `predictions.npz` quedan fuera de Git.
+- **Verificación / Errores detectados:**
+  - **Tests ajustados durante la verificación (no eran fallos del código):**
+    - el checkpoint recargado difería en 2e-7 porque el test evaluaba por lotes y `evaluate_model` lo hace muestra a muestra; en float32 la FFT por lotes redondea distinto. Ahora se compara muestra a muestra;
+    - la traslación periódica no se aprendía en 120 pasos con lr 1e-3 (pérdida 0.87). Se midieron tres configuraciones y se fijó lr 1e-2 (pérdida 0.09).
+  - Test de mutación con 5 fallos: épocas mal calculadas, últimas N muestras en lugar de las primeras, `ε_cons` frente a `UT` y sin semilla, detectados. **Sobrevivió** usar `UT` como predicción de persistencia: con `UT = roll(U0)` ambas conservan los totales. Se añadió la comprobación de su L2 calculado a mano y ahora se detecta.
+  - `pytest`: 243 passed.
+  - **Resultados de E2** (`test_256`, 200 muestras; L2 relativo medio global / familia A / familia B):
+    - persistencia: 0.501 / 0.712 / 0.291;
+    - `N = 100`: 0.247 / 0.361 / 0.132;
+    - `N = 300`: 0.183 / 0.295 / 0.071;
+    - `N = 1000`: **0.111 / 0.188 / 0.033**.
+
+    El error cae aproximadamente como `N^-0.35` y no se satura en `N = 1000`. La familia A (choques fuertes y discontinuidades) es unas 6 veces más difícil que la B.
+  - Conservación: `ε_cons` medio de 1.7e-2 (`rho`), 8.3e-3 (`rho u`) y 1.4e-2 (`E`) con `N = 1000`, y baja con `N` (5.4e-2 con `N = 100`). El FNO no conserva por construcción.
+  - **Hallazgo (positividad):** con `N = 1000`, 11 de 200 predicciones (5.5 %) son no físicas, todas de la familia A: 11 con `p < 0` y 2 también con `rho < 0`. Son muestras cuya verdad tiene presiones muy bajas (`p_min` entre 0.01 y 0.15). La fracción baja con `N` (13 % con `N = 100`, 9 % con `N = 300`). Es relevante para E6 (Lax y Shu-Osher) y para el informe.
+  - Sobreajuste: la pérdida final de entrenamiento (en el espacio normalizado) es 0.012 con `N = 100` frente a 0.055 con `N = 1000`, mientras que el error de test es el contrario. Con pocos datos, el modelo memoriza.
+  - Tiempos en CPU: entre 958 y 1184 s de entrenamiento por modelo y entre 8 y 12 ms de inferencia por muestra, frente a 0.08 s del solver en 256 celdas (datos para E7).
