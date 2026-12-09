@@ -55,26 +55,14 @@
 % ================================================================ 1
 \section{Introducción}
 
-La simulación de flujos compresibles es una pieza habitual del análisis de
-seguridad en ingeniería nuclear: transitorios de despresurización, ondas de
-presión en tuberías o descargas de vapor se describen con leyes de conservación
-hiperbólicas cuya resolución numérica fiable exige mallas finas y pasos de tiempo
-limitados por la condición CFL. Cuando la misma simulación debe repetirse para
-muchas condiciones iniciales (barridos paramétricos, cuantificación de
-incertidumbre, optimización), su coste acumulado motiva el uso de
-\emph{modelos sustitutos} entrenados con datos del propio solver.
-
-Los \emph{operadores neuronales} \cite{kovachki2023} plantean ese sustituto en
-el nivel adecuado: en lugar de ajustar una función de un número fijo de
-parámetros, aprenden una aplicación entre espacios de funciones, aquí
-\[
-  \mathcal{G}:\; U(\cdot,0)\;\longmapsto\; U(\cdot,T),
-\]
-que lleva el estado inicial al estado en un tiempo final $T$. El operador
-neuronal de Fourier (FNO) \cite{li2021} parametriza los núcleos integrales de la
-red en el espacio de Fourier, truncado a un número finito de modos, de modo que
-sus pesos no dependen de la malla y el modelo puede evaluarse a resoluciones
-distintas de la de entrenamiento.
+Cuando una simulación de flujo compresible debe repetirse para muchas
+condiciones iniciales, su coste acumulado motiva el uso de \emph{modelos
+sustitutos} entrenados con datos del propio solver. Los \emph{operadores
+neuronales} \cite{kovachki2023} aprenden una aplicación entre espacios de
+funciones, aquí $\mathcal{G}: U(\cdot,0)\mapsto U(\cdot,T)$. El operador
+neuronal de Fourier (FNO) \cite{li2021} la parametriza en el espacio de Fourier
+truncado a $k_c$ modos, con pesos que no dependen de la malla
+(apéndice~\ref{app:fno}).
 
 Las ecuaciones de Euler son un caso exigente para esta idea. Sus soluciones
 desarrollan discontinuidades (choques y contactos) aun partiendo de datos
@@ -93,28 +81,22 @@ matriz de experimentos.
 \begin{table}[h]
   \centering
   \small
-  \begin{tabular}{@{}llp{5.0cm}@{}}
+  \begin{tabular}{@{}lp{8.6cm}@{}}
     \toprule
-    Experimento & Variable barrida & Pregunta que responde \\
+    Experimento & Pregunta que responde \\
     \midrule
-    E1 Verificación del solver & Problemas de Toro vs.\ solver exacto & ¿Son fiables los datos de referencia? \\
-    E2 Tamaño del conjunto & 100, 300 y 1000 ejecuciones & ¿Cuántos datos hacen falta? \\
-    E3 Modos de Fourier & $k_c=8$, 16 y 32 & Resolución de choques frente a oscilaciones \\
-    E4 Superresolución & 256, 512 y 1024 celdas & ¿Es el operador independiente de la malla? \\
-    E5 Directo vs.\ autorregresivo & Un paso hasta $T$ vs.\ $n$ pasos & Acumulación de error y estabilidad \\
-    E6 Fuera de distribución & Sod, Lax, Shu--Osher; $U$ vs.\ $W$ & Generalización y variables de entrada \\
-    E7 Coste & Tiempos en CPU & Número de ejecuciones $N^*$ a partir del cual compensa \\
+    E1 Verificación del solver & ¿Son fiables los datos de referencia? \\
+    E2 Tamaño del conjunto & ¿Cuántas ejecuciones del solver hacen falta para entrenar? \\
+    E3 Modos de Fourier ($k_c$) & ¿Cuántos modos hacen falta para representar choques sin oscilaciones? \\
+    E4 Superresolución & ¿Se puede usar el modelo en mallas más finas sin reentrenar? \\
+    E5 Directo vs.\ autorregresivo & ¿Es mejor predecir $U(T)$ de una vez o en $n$ pasos? \\
+    E6 Fuera de distribución & ¿Generaliza a casos clásicos no vistos? ¿Importan las variables de entrada? \\
+    E7 Coste & ¿A partir de cuántas simulaciones $N^*$ compensa entrenar el FNO? \\
     \bottomrule
   \end{tabular}
   \caption{Matriz de experimentos de la Tarea 14b.}
   \label{tab:experimentos}
 \end{table}
-
-El documento se organiza así: la sección~\ref{sec:euler} presenta el modelo
-físico; la sección~\ref{sec:solvers}, los solvers que generan la verdad
-terreno; las secciones~\ref{sec:e1}--\ref{sec:e7} recogen cada experimento, y la
-sección~\ref{sec:conclusiones}, las conclusiones. El apéndice~\ref{app:fno}
-desarrolla la teoría del FNO.
 
 % ================================================================ 2
 \section{Ecuaciones de Euler 1D}
@@ -353,7 +335,7 @@ pasa de \num{8.4e-3} ($N_x=32$) a \num{1.4e-5} ($N_x=1024$) y el orden crece de
 extremos). En dominio periódico con choques formados, la deriva de
 $\int\rho$, $\int\rho u$ e $\int E$ no supera \num{2.2e-16}.
 
-\begin{figure}[h]
+\begin{figure}[htb]
   \centering
   \includegraphics[width=\textwidth]{e1_sod_profiles.pdf}
   \caption{Tubo de choque de Sod en $t=0{,}25$: solución exacta (línea) frente a
@@ -361,7 +343,7 @@ $\int\rho$, $\int\rho u$ e $\int E$ no supera \num{2.2e-16}.
   \label{fig:sod}
 \end{figure}
 
-\begin{figure}[h]
+\begin{figure}[htb]
   \centering
   \includegraphics[width=0.62\textwidth]{e1_convergence.pdf}
   \caption{Error $L^1$ en $\rho$ frente a $N_x$: problemas de Toro (orden
@@ -397,13 +379,22 @@ predicciones \emph{físicas} ($\rho>0$ y $p>0$ en todas las celdas). La
 referencia trivial es la persistencia, $U_{\mathrm{pred}}=U(0)$, con error
 0,50 (0,71 en la familia A y 0,29 en la B).
 
-\paragraph{Objetivo.} Medir cuántas ejecuciones del solver hacen falta, y si el
-error sigue bajando con más datos o ya se ha estancado.
+\paragraph{Objetivo.} \emph{Qué se mide:} cómo baja el error de prueba al
+aumentar el número $N$ de ejecuciones del solver usadas para entrenar.
+\emph{Por qué:} cada muestra de entrenamiento es una simulación completa, con el
+mismo coste que las que el FNO pretende ahorrar. El $N$ necesario es, por tanto,
+la inversión inicial que el modelo tiene que amortizar, y entra directamente en
+el punto de equilibrio $N^*$ de E7. Además, la forma de la curva
+error--$N$ indica qué conviene hacer para mejorar: si el error aún baja, faltan
+datos; si se ha estancado, el límite es el modelo.
 
-\paragraph{Montaje.} Se entrena con las primeras $N\in\{100,300,1000\}$
-ejecuciones (50/50 por familia), con el \emph{mismo número de pasos} del
-optimizador (\num{1600}, 640 y 200 épocas), para que E2 mida el efecto de los
-datos y no el de entrenar menos.
+\paragraph{Montaje.} Se entrenan tres modelos idénticos con las primeras
+$N=100$, 300 y 1000 ejecuciones del conjunto de entrenamiento (siempre la mitad
+de cada familia) y se evalúan en las mismas 200 ejecuciones de prueba. Los tres
+dan el \emph{mismo número de pasos} del optimizador (\num{1600}, 640 y 200
+épocas, respectivamente). Si se fijaran las épocas, el modelo de $N=100$
+entrenaría diez veces menos y se confundiría ``pocos datos'' con ``poco
+entrenamiento''.
 
 \begin{table}[h]
   \centering
@@ -456,21 +447,36 @@ vigilarlas en el FNO.
 \section{E3: número de modos de Fourier}
 \label{sec:e3}
 
-\paragraph{Objetivo.} Ver cómo influye el truncamiento espectral $k_c$ en la
-nitidez de los choques y en las oscilaciones de Gibbs que produce una base de
-Fourier junto a una discontinuidad.
+\paragraph{Objetivo.} \emph{Qué se mide:} cómo cambian el error y las
+oscilaciones junto a los choques al variar $k_c$, el número de modos de Fourier
+que conserva cada capa. \emph{Por qué:} $k_c$ es el parámetro que define un FNO,
+y en Euler aparece un conflicto. El espectro de una discontinuidad decae sólo
+como $1/k$, así que cortarlo en $k_c$ suaviza el choque y, como en una serie de
+Fourier truncada, produce oscilaciones de Gibbs a su alrededor. Más modos
+deberían dar choques más nítidos, pero también añaden parámetros, coste y riesgo
+de sobreajuste. Tampoco es evidente que el FNO se comporte como una serie
+truncada, porque cada capa tiene además un término local y una no linealidad
+(apéndice~\ref{app:fno}). E3 decide cuántos modos hacen falta.
 
-\paragraph{Montaje.} Se entrenan modelos con $k_c=8$, 16 y 32 y $N=1000$, con el
-mismo presupuesto que E2 (el de $k_c=16$ es el de E2). Además del error se
-miden dos magnitudes en $\rho$ y $p$: el cociente de variación total periódica
-$\mathrm{TV}(U_{\mathrm{pred}})/\mathrm{TV}(U)$, mayor que 1 si hay
-oscilaciones espurias y menor que 1 si la solución se suaviza; y la
-\emph{sobreoscilación}, cuánto se sale la predicción del intervalo
-$[\min,\max]$ de la solución real a distancia $\le\delta$ de cada choque,
-dividido por el salto. Se toma $\delta=0{,}078$, 1,25 veces la distancia
-$1/(2k_c)$ del primer lóbulo de Gibbs con el menor $k_c$. Con esta ventana, la
-serie de Fourier truncada de un escalón da 0,09 del salto para los tres $k_c$,
-la constante de Wilbraham--Gibbs.
+\paragraph{Montaje.} Se entrenan tres modelos con $k_c=8$, 16 y 32, todos con
+$N=1000$ y el presupuesto de E2 (el de $k_c=16$ es el mismo modelo de E2). El
+error $L^2$ no distingue un choque oscilante de uno suavizado, así que se miden
+dos magnitudes más en $\rho$ y $p$:
+\begin{itemize}
+  \item el \emph{cociente de variación total}
+    $\mathrm{TV}(U_{\mathrm{pred}})/\mathrm{TV}(U)$, con
+    $\mathrm{TV}(w)=\sum_j|w_{j+1}-w_j|$, es decir, cuánto ``sube y baja'' la
+    predicción respecto de la solución real: si es mayor que 1 hay oscilaciones
+    espurias, y si es menor, la solución está suavizada;
+  \item la \emph{sobreoscilación}: cerca de cada choque de la solución real
+    (distancia $\le\delta$), cuánto se sale la predicción por encima del máximo
+    o por debajo del mínimo de la solución real, dividido por el salto. Es la
+    medida directa del fenómeno de Gibbs: la serie de Fourier truncada de un
+    escalón da 0,09, la constante de Wilbraham--Gibbs, para cualquier $k_c$.
+\end{itemize}
+La ventana $\delta=0{,}078$ es 1,25 veces la distancia $1/(2k_c)$ del primer
+lóbulo de Gibbs con el menor $k_c$, para que la medida no deje fuera las
+oscilaciones más anchas.
 
 \begin{table}[h]
   \centering
@@ -512,17 +518,30 @@ espectral, sino colocar bien los choques.
 \section{E4: superresolución}
 \label{sec:e4}
 
-\paragraph{Objetivo.} Comprobar si el operador aprendido en $N_x=256$ se puede
-evaluar sin reentrenar en mallas más finas, como predice la invarianza de
-discretización del FNO (apéndice~\ref{app:fno}), y si gana precisión al hacerlo.
+\paragraph{Objetivo.} \emph{Qué se mide:} el error del modelo entrenado con
+$N_x=256$ cuando se evalúa, sin reentrenar, en mallas de 512 y 1024 celdas.
+\emph{Por qué:} la invarianza de discretización es la propiedad que distingue
+a un operador neuronal de una red convolucional, cuyos pesos están ligados a
+una malla. Los pesos del FNO actúan sobre modos de Fourier, que existen en
+cualquier malla (apéndice~\ref{app:fno}). En la práctica permitiría entrenar
+barato en una malla gruesa y usar el modelo en una fina. Con choques no es
+evidente que funcione, porque el modelo nunca ha visto la escala de la malla
+fina.
 
-\paragraph{Montaje.} Los modelos de E3 se evalúan en las mismas 200 condiciones
-iniciales con $N_x=512$ y 1024, frente a la solución del solver en cada malla.
-Como esa solución cambia al refinar (el esquema esparce los choques en menos
-espacio), el error tiene un \emph{suelo}: el de la solución del solver en 256
-con cada celda repetida. La segunda referencia es la predicción del FNO en 256
-repetida del mismo modo. Si evaluar el FNO directamente en la malla fina no la
-mejora, la superresolución no aporta nada frente a interpolar.
+\paragraph{Montaje.} Los tres modelos de E3 se evalúan en las mismas 200
+condiciones iniciales discretizadas con $N_x=512$ y 1024, y se comparan con la
+solución del solver en cada malla. Para interpretar el error hacen falta dos
+referencias:
+\begin{itemize}
+  \item un \emph{suelo}: la solución de referencia cambia al refinar, porque el
+    esquema esparce cada choque en $\sim$2 celdas, más estrechas en la malla
+    fina. Por eso la solución del propio solver en 256, copiada en la malla fina
+    repitiendo cada celda, no tiene error cero. Ese error mide cuánto cambia la
+    propia referencia, no ningún modelo;
+  \item la \emph{predicción del FNO en 256 repetida} del mismo modo: si evaluar
+    el FNO directamente en la malla fina no la mejora, la superresolución no
+    aporta nada frente a una simple interpolación.
+\end{itemize}
 
 \begin{table}[h]
   \centering

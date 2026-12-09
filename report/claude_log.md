@@ -868,3 +868,21 @@ verificaciones y errores detectados.
   - Todas las cifras del texto se tomaron de los `metrics.json` de E2–E4 con un script de lectura, sin transcribirlas a mano desde el chat.
   - **Hallazgo para E7:** los tiempos de inferencia de E3 y E4 para los mismos modelos difieren casi un factor 2. Hay que medirlos con la máquina en reposo, varias repeticiones y calentamiento.
   - Compilación con `pdflatex` (3 pasadas): sin avisos, `Overfull` ni referencias sin resolver. El PDF tiene 16 páginas. El cuerpo llega a la página 8 (E2 en la 6, E3 en la 6–7 y E4 en la 8), así que quedan unas 2 páginas para E5–E7 y las conclusiones.
+
+### [2026-12-09] - Fase R1c: introducción recortada; E2–E4 con el "qué" y el "por qué" de cada experimento
+- **Prompt / Objetivo:** El usuario pidió que quede muy claro qué se hace en cada experimento y, sobre todo, por qué, recortando la introducción si hacía falta espacio (él completará lo que falte).
+- **Cambios producidos:** `report/informe.tex` (sólo con el editor) y `report/informe.pdf`:
+  - introducción:
+    - se quitan el párrafo de motivación nuclear (queda una frase de contexto) y el de organización del documento;
+    - el párrafo de operadores neuronales y FNO queda en 4 líneas, con remisión al apéndice A;
+    - se mantiene el párrafo de por qué Euler es difícil;
+    - la tabla de experimentos pierde la columna "Variable barrida" y cada pregunta se reformula de forma explícita;
+  - E2–E4: el Objetivo se divide en "Qué se mide" y "Por qué", y el Montaje se reescribe paso a paso:
+    - E2: el `N` es la inversión inicial que entra en `N*` (E7); la forma de la curva dice si faltan datos o falta modelo; por qué se fija el número de pasos y no las épocas;
+    - E3: el conflicto entre el espectro `1/k`, la resolución, los parámetros y el sobreajuste; por qué el FNO no tiene por qué comportarse como una serie truncada; qué miden TV y la sobreoscilación, en lenguaje llano y en una lista;
+    - E4: por qué la invarianza de discretización distingue al FNO de una CNN, y su utilidad práctica; para qué sirven el suelo y la referencia "repetida", en una lista;
+  - figuras de E1 con `[htb]` en lugar de `[h]`.
+- **Verificación / Errores detectados:**
+  - Al releer el texto se corrigió una imprecisión propia: el suelo de E4 se describía como "la solución exacta en 256", cuando es la solución **del solver** en 256 repetida.
+  - Al subir el texto tras el recorte, las dos figuras de E1 con `[h]` ya no cabían en su sitio y LaTeX avisaba `h → ht`. Se cambió a `[htb]` sin tocar el contenido.
+  - Compila sin avisos, `Overfull` ni referencias rotas (16 páginas). El recorte de la introducción (~0.45 páginas) compensa lo añadido en E2–E4: E4 termina a mitad de la página 8, la bibliografía cae en la 9 y quedan unas 2 páginas para E5–E7 y las conclusiones. Se revisó la maquetación de las páginas 5–9 en imagen.
