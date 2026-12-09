@@ -72,11 +72,15 @@ En lugar de un único notebook monolítico, `notebooks/` se divide en cuadernos 
   * E7: N* ≈ 2·10⁴ en 256 celdas y ≈ 3 200 en 1024.
   * Todo en `notebooks/04_resultados_E2_E7.ipynb`.
 
-### Fase 5: Reproducibilidad Total (`run_all.py`) y Cierre del Informe (`report/`)
+### Fase 5: Reproducibilidad Total (`run_all.py`) y Cierre del Informe (`report/`) [COMPLETADA]
 * **Objetivo:** Automatización de figuras y cierre documental dentro del límite de 10 páginas.
 * **Tareas:**
-  1. Implementar `run_all.py` para regenerar todas las figuras finales en `results/figures/` a partir de los resultados guardados. Incluir `fno_toy_superres.pdf` (apéndice), que hoy sólo se genera desde el notebook 02.
+  1. Implementar `run_all.py` para regenerar todas las figuras finales en `results/figures/` a partir de los resultados guardados. Incluye `fno_toy_superres.pdf` (apéndice A, etapa `toy`) y `dataset_overview.pdf` (apéndice B, etapa `data`).
      * **Decisión (Fase 5):** el FNO de juguete se entrena una vez con `--stage toy` y se guarda en `results/toy_diffusion/` (`metrics.json` versionado; `model.pt` y `nx*/predictions.npz` ignorados). Esta carpeta no está en la lista de `CLAUDE.md`. Las figuras de perfiles de E1 sin uso dejan de generarse.
   2. Completar las secciones E2–E7 y conclusiones en `report/informe.tex`, ajustando extensión a $\le 10$ páginas (sin contar portada ni índice).
   3. Verificar que `report/claude_log.md` documenta todas las sesiones y **al menos 5 errores reales** detectados y resueltos.
 * **Criterio de cierre:** `pytest && python run_all.py` reproduce todas las figuras sin intervención manual y `informe.tex` compila limpio dentro del límite de páginas.
+* **Resultado (2026-12-09):**
+  * Con `results/figures/` vacía, `pytest && python run_all.py` (296 tests; ~1 min con los resultados guardados) regenera las 4 figuras del informe **idénticas byte a byte** a las versionadas.
+  * `informe.tex` compila sin avisos; el cuerpo termina en la p. 10 (la bibliografía no cuenta, decisión del usuario).
+  * La bitácora documenta 18 errores reales numerados.

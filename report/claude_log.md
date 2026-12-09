@@ -1077,3 +1077,13 @@ verificaciones y errores detectados.
   - **Defecto propio detectado al integrar:** las funciones de dibujo cierran la figura tras guardarla, así que al llamarlas desde los notebooks 02 y 03 la figura dejaba de mostrarse en línea. Se añadió `close=False`. Tras volver a ejecutar ambos notebooks, la figura se muestra y los PDF no cambian.
   - Test de mutación con 7 fallos: semilla de test distinta por malla, incluir la malla de entrenamiento en el cociente, `min` en lugar de `max`, sin semilla de pesos, predicciones guardadas alteradas, muestra de error mínimo en lugar de la mediana, y no cerrar nunca la figura. **Los 7 se detectan.**
   - `pytest`: 296 passed.
+
+### [2026-12-09] - Fase 5.3: verificación final de reproducibilidad y cierre de la Fase 5
+- **Prompt / Objetivo:** Comprobar el criterio de cierre de la Fase 5: `pytest && python run_all.py` reproduce todas las figuras sin intervención manual, y el informe compila limpio dentro del límite de páginas.
+- **Cambios producidos:**
+  - `report/informe.tex`: se elimina la macro `\pendiente`, que ya no se usa.
+  - `ROADMAP.md`: Fase 5 marcada **[COMPLETADA]** con su resultado; se corrige la tarea 1, que decía que la figura del juguete sólo salía del notebook 02.
+- **Verificación / Errores detectados:**
+  - Se copió `results/figures/` a una carpeta temporal y se vació. `pytest && python run_all.py` (296 passed; ~1 min, porque todos los `metrics.json` existen y no se reentrena) regeneró las 4 figuras del informe (`dataset_overview`, `e1_convergence`, `fno_e2_e4`, `fno_toy_superres`), **idénticas byte a byte** a las versionadas, y `git status` quedó limpio.
+  - `informe.tex` compila sin avisos, `Overfull` ni referencias rotas; 18 páginas. Las 4 figuras que incluye existen. Las Conclusiones terminan en la p. 10 del cuerpo y las Referencias empiezan en esa misma página; el límite se cumple, porque la bibliografía no cuenta.
+  - La bitácora tiene 57 entradas y 18 errores numerados (el mínimo exigido es 5), además de los defectos documentados en las entradas de las Fases 4 y 5.
