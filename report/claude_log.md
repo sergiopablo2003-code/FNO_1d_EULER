@@ -668,3 +668,16 @@ verificaciones y errores detectados.
     - última instantánea de la trayectoria frente a `UT`: hasta 2e-3.
   - `pytest`: 209 passed.
   - Informe: un `Overfull` de 6.7 pt por una ruta larga en `\texttt` se corrigió con `\nolinkurl`. Ahora compila sin avisos y el PDF es reproducible (13 páginas: cuerpo 1–6, apéndice A 7–8, apéndice B 9–11).
+
+### [2026-12-09] - Fase 3.7: cierre de la Fase 3 y pull request
+- **Prompt / Objetivo:** Cerrar la Fase 3 en el ROADMAP y abrir la pull request de `feat/euler_dataset` hacia `main` (sin fusionarla). El usuario ya había fusionado `feat/FNO_prot` (PR #2) en `main`.
+- **Cambios producidos:**
+  - `ROADMAP.md`, Fase 3 marcada `[COMPLETADA]`:
+    - tareas actualizadas a los módulos reales (`initial_conditions`, `generate`, `ood`, `audit`), los rangos definitivos, el detector y `run_all.py --stage data`;
+    - criterio de cierre cumplido, incluida la historia del criterio de choques fuertes (4.5 % → 12.2 %);
+    - notas para E4, E5 y E6.
+- **Verificación / Errores detectados:**
+  - `pytest`: 209 passed (incluidos los 12 criterios de `test_dataset.py` con los datos reales).
+  - Se comprobó con `git merge-base` que `feat/FNO_prot` está contenido en `origin/main`. La PR sólo lleva los 13 commits de la Fase 3.
+  - **Error 17 (corrupción de LaTeX por escapes, reincidente):** la edición del ROADMAP con un script de Python escribió `$\rho` dentro de una cadena no cruda. `\r` se interpretó como retorno de carro y el texto quedó `$` + CR + `ho`. Se detectó por un `SyntaxWarning` de un escape vecino y al revisar los bytes con `od -c`. Un primer intento de reparación no encontró el CR, porque Python traduce los saltos de línea al leer, y lo reescribió como `\n`. Se reparó con el editor y se verificó con `sed` y `git diff`. Es la cuarta vez que pasa algo así (Fases 2.4, 2.5, 3.3c y esta). **Regla adoptada:** el texto con LaTeX se edita sólo con el editor, nunca con scripts de Python.
+  - Errores documentados en la bitácora hasta ahora: 17.

@@ -34,16 +34,20 @@ En lugar de un único notebook monolítico, `notebooks/` se divide en cuadernos 
   3. **Redacción del Apéndice (`report/informe.tex`):** Redactar el apéndice teórico (máx. 1.5–2 páginas) sobre el operador neuronal de Fourier y su invarianza de discretización.
 * **Criterio de cierre:** Error $L^2$ en superresolución estable sin reentrenar (cumplido: máx(error 256, 512)/error 128 = 1.0006); apéndice teórico redactado (2 páginas); `tests/test_diffusion.py`, `tests/test_fno1d.py` y `tests/test_trainer.py` pasan.
 
-### Fase 3: Generación y Auditoría del Dataset de Euler 1D (`src/data/` + Notebook 03)
+### Fase 3: Generación y Auditoría del Dataset de Euler 1D (`src/data/` + Notebook 03) [COMPLETADA]
 * **Objetivo:** Generar en `data/` los conjuntos de entrenamiento (1000), prueba multirresolución (200 en $N_x = 256, 512, 1024$) y casos OOD.
 * **Tareas:**
-  1. Implementar generador de condiciones iniciales periódicas de dos familias en `src/data/initial_conditions.py`:
-     * *Familia A:* Problemas de Riemann múltiples/aleatorios con saltos y estados aleatorios ($\rho, p > 0$).
-     * *Familia B:* Perturbaciones suaves (superposición de modos de Fourier) que forman choques antes de $T$.
-  2. Implementar pipeline de generación en disco (`data/*.npz`) con MUSCL-Hancock + HLLC, guardando trayectorias intermedias en `train_256.npz` / `test_256.npz` para E5 y alineando semillas entre $256, 512$ y $1024$ para E4.
-  3. Generar casos OOD en `data/ood/`: Sod, Lax y Shu-Osher.
-  4. Auditar el dataset (rangos, números de Mach de choque, positividad, cero `NaN`) y documentar en **Notebook 03**.
-* **Criterio de cierre:** Tests estadísticos y de integridad en `tests/test_dataset.py` pasan; datasets generados y auditados.
+  1. Implementar generador de condiciones iniciales periódicas de dos familias en `src/data/initial_conditions.py` (medias de celda exactas, alineadas por semilla entre resoluciones):
+     * *Familia A:* Problemas de Riemann múltiples (2–4 saltos) con $\rho \in [0.1, 2]$, $p \in [0.05, 2]$ (log-uniformes) y $u \in [-1, 1]$.
+     * *Familia B:* Perturbaciones suaves (modos $k = 1..4$) que forman choques antes de $T = 0.2$, garantizado por un detector de choques por refinamiento (rechazo de ~43 %).
+  2. Pipeline de generación en `src/data/generate.py`, lanzado con `python run_all.py --stage data`: MUSCL-Hancock + HLLC, `U_traj` (10 pasos) en `train_256.npz` / `test_256.npz` para E5, semillas alineadas entre $256, 512$ y $1024$ para E4, y `solver_times` para E7.
+  3. Casos OOD en `src/data/ood.py` → `data/ood/`: configuraciones periódicas de Sod, Lax y Shu-Osher en $T = 0.2$ (con interacción de ondas).
+  4. Auditoría en `src/data/audit.py` (integridad, rangos, Mach de choque exacto y numérico, consistencia) documentada en **Notebook 03** y en el Apéndice B del informe.
+* **Criterio de cierre:** Cumplido. `tests/test_dataset.py` (12 criterios fijados antes de ver los datos) pasa con los datos reales; también pasan `tests/test_initial_conditions.py`, `test_generate.py`, `test_ood.py` y `test_audit.py`. El criterio de choques fuertes ($\ge 5\,\%$ con $M > 2.5$) falló con $p \in [0.1, 2]$ (4.5 %) y se resolvió ampliando el rango a $[0.05, 2]$ (12.2 %).
+* **Notas para la Fase 4:**
+  * E4: la verdad terreno cambia al refinar (L2 relativo de ~4 % en la familia A y ~1 % en la B entre 1024 promediado y 256), así que es un suelo para el error de superresolución.
+  * E5: la última instantánea de `U_traj` difiere de `UT` en ≤ 2e-3, así que ambos esquemas se comparan contra el mismo `UT`.
+  * E6: el choque de Shu-Osher ($M = 3$) está en el percentil 94 de intensidades del entrenamiento; Lax ($M = 1.96$), en el 76.
 
 ### Fase 4: Entrenamiento del FNO 1D en Euler y Experimentos E2–E7 (`src/training/` & `src/evaluation/`)
 * **Objetivo:** Ejecutar la matriz completa de experimentos guardando `metrics.json` y `predictions.npz` en `results/E*/`.
