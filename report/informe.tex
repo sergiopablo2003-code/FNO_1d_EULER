@@ -236,16 +236,12 @@ soluciones exactas y su orden de convergencia en malla, distinguiendo entre
 soluciones discontinuas, como las que el FNO tendrá que aprender, y soluciones
 suaves, donde debe observarse el segundo orden nominal.
 
-\paragraph{Montaje.} Se usan los cinco problemas de Riemann de Toro
-\cite[tabla~4.1]{toro2009} en $[0,1]$ con contornos transmisivos
-(tabla~\ref{tab:toro}); la posición $x_0$ se eligió con el solver exacto para
-que ninguna onda alcance el contorno antes de $t$. El error se mide en norma
-$L^1$ discreta frente a las \emph{medias de celda} de la solución exacta
-(promedio de las conservativas en 32 subpuntos por celda), coherentes con lo
-que representa un esquema de volúmenes finitos, para
-$N_x\in\{100,200,400,800,1600\}$. El segundo orden se comprueba con una onda de
-entropía periódica $\rho=1+0{,}2\sin\bigl(2\pi(x-t)\bigr)$, $u=1$, $p=1$, hasta
-$t=1$, con $N_x$ de 32 a 1024.
+\paragraph{Montaje.} Los cinco problemas de Riemann de Toro
+\cite[tabla~4.1]{toro2009} (tabla~\ref{tab:toro}), con contornos transmisivos y
+$N_x$ de 100 a 1600, se comparan en norma $L^1$ con las \emph{medias de celda}
+de la solución exacta. El segundo orden se comprueba con una onda de entropía
+periódica $\rho=1+0{,}2\sin\bigl(2\pi(x-t)\bigr)$, $u=p=1$, con $N_x$ de 32 a
+1024.
 
 \begin{table}[h]
   \centering
@@ -277,10 +273,9 @@ $t=1$, con $N_x$ de 32 a 1024.
   \label{tab:toro}
 \end{table}
 
-\paragraph{Resultados.} La figura~\ref{fig:sod} compara el esquema con la
-solución exacta de Sod: la rarefacción se reproduce sin oscilaciones, el choque
-ocupa unas 2 celdas y el contacto unas 4--6. La figura~\ref{fig:conv} y la
-tabla~\ref{tab:toro} resumen la convergencia. En $u$ y $p$ el orden observado es
+\paragraph{Resultados.} En Sod, la rarefacción se reproduce sin oscilaciones,
+el choque ocupa unas 2 celdas y el contacto unas 4--6. La figura~\ref{fig:conv}
+y la tabla~\ref{tab:toro} resumen la convergencia. En $u$ y $p$ el orden observado es
 $\approx 1$, mientras que en $\rho$ cae a 0,55--0,77. La diferencia es física:
 $u$ y $p$ son continuas a través del contacto, de modo que su error lo dominan
 el choque y la rarefacción (orden~1, el máximo posible en $L^1$ con
@@ -298,14 +293,6 @@ pasa de \num{8.4e-3} ($N_x=32$) a \num{1.4e-5} ($N_x=1024$) y el orden crece de
 1,76 a 1,93, acercándose al 2 nominal (minmod lo reduce ligeramente en los
 extremos). En dominio periódico con choques formados, la deriva de
 $\int\rho$, $\int\rho u$ e $\int E$ no supera \num{2.2e-16}.
-
-\begin{figure}[htb]
-  \centering
-  \includegraphics[width=\textwidth]{e1_sod_profiles.pdf}
-  \caption{Tubo de choque de Sod en $t=0{,}25$: solución exacta (línea) frente a
-    MUSCL--Hancock + HLLC con $N_x=200$ (marcadores).}
-  \label{fig:sod}
-\end{figure}
 
 \begin{figure}[htb]
   \centering
@@ -363,16 +350,16 @@ entrenamiento''.
 \begin{table}[h]
   \centering
   \small
-  \begin{tabular}{@{}rccccc@{}}
+  \begin{tabular}{@{}rcccc@{}}
     \toprule
-    & \multicolumn{3}{c}{Error $L^2$ relativo medio} & Predicciones & \\
+    & \multicolumn{3}{c}{Error $L^2$ relativo medio} & Predicciones \\
     \cmidrule(lr){2-4}
-    $N$ & Global & Familia A & Familia B & físicas & $\varepsilon_{\mathrm{cons}}(\rho)$ \\
+    $N$ & Global & Familia A & Familia B & físicas \\
     \midrule
-    Persistencia & \num{0.501} & \num{0.712} & \num{0.291} & 100\,\% & 0 \\
-    100  & \num{0.247} & \num{0.361} & \num{0.132} & 87,0\,\% & \num{5.4e-2} \\
-    300  & \num{0.183} & \num{0.295} & \num{0.071} & 91,0\,\% & \num{2.8e-2} \\
-    1000 & \num{0.111} & \num{0.188} & \num{0.033} & 94,5\,\% & \num{1.7e-2} \\
+    Persistencia & \num{0.501} & \num{0.712} & \num{0.291} & 100\,\% \\
+    100  & \num{0.247} & \num{0.361} & \num{0.132} & 87,0\,\% \\
+    300  & \num{0.183} & \num{0.295} & \num{0.071} & 91,0\,\% \\
+    1000 & \num{0.111} & \num{0.188} & \num{0.033} & 94,5\,\% \\
     \bottomrule
   \end{tabular}
   \caption{E2: error en las 200 ejecuciones de prueba según el tamaño del
@@ -387,8 +374,8 @@ veces más difícil que la B, porque sus discontinuidades y choques fuertes son
 lo que peor representa una base de Fourier. Con $N=100$ la pérdida final de
 entrenamiento es 0,012, frente a 0,055 con $N=1000$, pero el error de prueba es
 el doble: con pocos datos la red memoriza. El FNO no conserva por construcción:
-$\varepsilon_{\mathrm{cons}}\sim10^{-2}$, catorce órdenes por encima del
-solver, aunque baja con $N$. Tampoco garantiza la positividad: con $N=1000$,
+$\varepsilon_{\mathrm{cons}}(\rho)$ baja de \num{5.4e-2} ($N=100$) a
+\num{1.7e-2} ($N=1000$), catorce órdenes por encima del solver. Tampoco garantiza la positividad: con $N=1000$,
 11 de las 200 predicciones tienen $p<0$ en alguna celda (2 también $\rho<0$),
 todas de la familia A y en casos cuya presión real mínima está entre 0,01 y
 0,15, es decir, del orden del propio error del modelo.
@@ -507,28 +494,13 @@ referencias:
     aporta nada frente a una simple interpolación.
 \end{itemize}
 
-\begin{table}[htb]
-  \centering
-  \small
-  \begin{tabular}{@{}rccc@{}}
-    \toprule
-    $N_x$ & Suelo (solver 256 repetido) & FNO directo & FNO 256 repetido \\
-    \midrule
-    256  & ---          & \num{0.1105} & ---          \\
-    512  & \num{0.026}  & \num{0.1180} & \num{0.1186} \\
-    1024 & \num{0.038}  & \num{0.1231} & \num{0.1238} \\
-    \bottomrule
-  \end{tabular}
-  \caption{E4: error $L^2$ relativo medio según la malla de evaluación ($k_c=16$).}
-  \label{tab:e4}
-\end{table}
-
 \paragraph{Resultados.} El modelo funciona en las mallas finas sin reentrenar.
-De 256 a 1024 celdas el error crece un 11\,\% (tabla~\ref{tab:e4} y
-figura~\ref{fig:fno}c), un aumento del orden del suelo (0,057 en la familia A y
-0,019 en la B con 1024). La evaluación directa mejora a la predicción repetida
-en los tres modelos, en las dos mallas y en las dos familias, pero sólo en un
-0,5\,\% (un 3\,\% en la familia B). La fracción de predicciones físicas y
+Con $k_c=16$, el error medio pasa de 0,1105 en 256 celdas a 0,1180 en 512 y
+0,1231 en 1024 (figura~\ref{fig:fno}c): crece un 11\,\%, un aumento del orden
+del suelo, que vale 0,026 y 0,038 (0,057 en la familia A y 0,019 en la B con
+1024). La predicción repetida da 0,1186 y 0,1238: la evaluación directa la
+mejora en los tres modelos, en las dos mallas y en las dos familias, pero sólo
+en un 0,5\,\% (un 3\,\% en la familia B). La fracción de predicciones físicas y
 $\varepsilon_{\mathrm{cons}}$ no cambian con la malla, y un $k_c$ mayor no
 mejora la superresolución.
 
@@ -563,16 +535,16 @@ con el mismo $U(T)$ que el directo.
 \begin{table}[h]
   \centering
   \small
-  \begin{tabular}{@{}rccccc@{}}
+  \begin{tabular}{@{}rcccc@{}}
     \toprule
-    & \multicolumn{3}{c}{Error $L^2$ relativo medio en $T$} & Predicciones & \\
+    & \multicolumn{3}{c}{Error $L^2$ relativo medio en $T$} & Predicciones \\
     \cmidrule(lr){2-4}
-    $n$ & Global & Familia A & Familia B & físicas & $\varepsilon_{\mathrm{cons}}(E)$ \\
+    $n$ & Global & Familia A & Familia B & físicas \\
     \midrule
-    1 (directo) & \num{0.1105} & \num{0.188} & \num{0.033} & 94,5\,\% & \num{1.4e-2} \\
-    2  & \num{0.0751} & \num{0.128} & \num{0.022} & 97,5\,\% & \num{1.2e-2} \\
-    5  & \num{0.0709} & \num{0.124} & \num{0.018} & 98,0\,\% & \num{1.2e-2} \\
-    10 & \num{0.0847} & \num{0.147} & \num{0.022} & 97,5\,\% & \num{2.1e-2} \\
+    1 (directo) & \num{0.1105} & \num{0.188} & \num{0.033} & 94,5\,\% \\
+    2  & \num{0.0751} & \num{0.128} & \num{0.022} & 97,5\,\% \\
+    5  & \num{0.0709} & \num{0.124} & \num{0.018} & 98,0\,\% \\
+    10 & \num{0.0847} & \num{0.147} & \num{0.022} & 97,5\,\% \\
     \bottomrule
   \end{tabular}
   \caption{E5: modelo directo frente a $n$ pasos autorregresivos de $\Delta t=T/n$.}
@@ -588,7 +560,9 @@ linealmente a lo largo del despliegue (con $n=10$ pasa de 0,026 a 0,085), y con
 10 pasos la acumulación ya supera a la ventaja. El despliegue es estable: no
 aparece ningún valor no finito en 10 pasos, y la fracción de predicciones
 físicas sube al 97,5--98\,\%. La conservación no mejora: $\varepsilon_{\mathrm{cons}}$
-crece con cada paso y en $T$ queda del orden del directo. Una advertencia:
+crece con cada paso y en $T$ queda del orden del directo
+($\varepsilon_{\mathrm{cons}}(E)$ de \num{1.2e-2}, \num{1.2e-2} y \num{2.1e-2}
+con $n=2$, 5 y 10, frente a \num{1.4e-2}). Una advertencia:
 con el mismo coste del solver y del optimizador, los modelos autorregresivos
 aprenden de $n$ veces más pares distintos, porque aprovechan las instantáneas
 intermedias. Parte de la mejora puede deberse a esa información adicional y no
@@ -724,7 +698,39 @@ GPU, pero aquí no se ha medido.
 
 \section{Conclusiones}
 \label{sec:conclusiones}
-\pendiente{Fase 5}
+
+Se ha entrenado un FNO 1D para aprender el operador solución $U(0)\mapsto U(T)$
+de las ecuaciones de Euler a partir de un solver MUSCL--Hancock + HLLC
+verificado (E1). Los resultados principales son:
+\begin{itemize}
+  \item \emph{Precisión.} Con 1000 simulaciones el error medio es del 11\,\%
+    (3\,\% en soluciones suaves, 19\,\% con choques fuertes) y sigue bajando
+    con más datos (E2). El límite no es la resolución espectral: $k_c=8$
+    basta, y en los choques domina un desplazamiento de unas 3 celdas más que
+    las oscilaciones de Gibbs (E3). Encadenar unos 5 pasos cortos reduce el
+    error al 7\,\% (E5).
+  \item \emph{Invarianza de discretización.} El modelo entrenado en 256 celdas
+    funciona en 512 y 1024 sin reentrenar, con un aumento del error del orden
+    del cambio de la propia referencia, pero no afila los choques (E4).
+  \item \emph{Garantías físicas.} El FNO no conserva
+    ($\varepsilon_{\mathrm{cons}}\sim10^{-2}$, frente a $10^{-16}$ del solver),
+    un 5\,\% de sus predicciones no son físicas, y fuera de los rangos de
+    entrenamiento pierde precisión, conservación y a veces positividad sin
+    ningún aviso (E6).
+  \item \emph{Coste.} En CPU es unas 11 veces más rápido que el solver en 256
+    celdas, pero el entrenamiento domina el balance y sólo compensa a partir de
+    $N^*\approx2\cdot10^4$ simulaciones; en 1024 celdas, $N^*\approx3200$ (E7).
+\end{itemize}
+
+¿Vale entonces la pena el FNO? En este problema, un solver 1D de 80\,ms, no, salvo
+para barridos de decenas de miles de casos. Su ventaja crece con el coste del
+solver frente al de la red, como muestra el paso a mallas finas, y cabe esperar
+que crezca en 2D y 3D o con entrenamiento en GPU, aunque aquí no se ha medido.
+Aun así, la falta de conservación y de positividad y la mala extrapolación lo
+limitan a un papel de \emph{cribado rápido}, con el solver como referencia para
+los casos que importan. Las extensiones naturales son imponer la conservación
+en la arquitectura o en la pérdida, entrenar desplegando varios pasos, y medir
+el coste en 2D y en GPU.
 
 % ================================================================ Referencias
 \begin{thebibliography}{9}
