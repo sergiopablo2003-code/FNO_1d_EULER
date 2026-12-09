@@ -186,3 +186,136 @@ def test_summarize_groups_and_statistics() -> None:
 def test_summarize_rejects_misaligned_metric() -> None:
     with pytest.raises(ValueError):
         metrics.summarize({"l2": np.zeros(3)}, np.array(["riemann", "smooth"]))
+
+
+# --- Oscilaciones de Gibbs y nitidez (E3) ---------------------------------------------
+
+def _compressive_step(nx: int) -> np.ndarray:
+    """Franja ``(0.25, 0.75)`` con ``u = 0.5`` frente a ``u = -0.5`` fuera.
+
+    En ``x = 0.75`` el flujo se comprime (choque); en ``x = 0.25`` se expande.
+    Saltos: ``rho`` 1 -> 0.5 y ``p`` 2 -> 1 (``Δrho = 0.5``, ``Δp = 1``).
+    """
+    x = (np.arange(nx) + 0.5) / nx
+    inside = (x > 0.25) & (x < 0.75)
+    return _U(np.where(inside, 1.0, 0.5), np.where(inside, 0.5, -0.5), np.where(inside, 2.0, 1.0))
+
+
+def _fourier_truncated(U: np.ndarray, k_c: int) -> np.ndarray:
+    """Trunca ``rho`` y ``p`` en ``|k| <= k_c`` (serie de Fourier parcial) y vuelve a conservativas."""
+    from src.state import conservative_to_primitive
+    W = conservative_to_primitive(U, GAS)
+    f = np.fft.rfft(W[..., [0, 2], :], axis=-1)
+    f[..., k_c + 1:] = 0.0
+    W[..., [0, 2], :] = np.fft.irfft(f, n=U.shape[-1], axis=-1)
+    return primitive_to_conservative(W, GAS)
+
+
+def test_shock_centers_find_only_compressive_jumps() -> None:
+    """Un choque (en ``x = 0.75``); la expansión de ``x = 0.25`` no cuenta; sin saltos no hay choques."""
+    centers = metrics.shock_centers(_compressive_step(256), GAS)
+    assert centers.size == 1
+    assert abs((centers[0] + 0.5) / 256 - 0.75) <= 1.0 / 256
+    assert metrics.shock_centers(_U(np.ones(64), np.zeros(64), np.ones(64)), GAS).size == 0
+
+
+def test_tv_ratio_identity_and_invariances() -> None:
+    """``TV(true)/TV(true) = 1``; invariante ante escalado común y traslación periódica conjunta."""
+    true = _smooth_batch()
+    pred = true * (1.0 + 0.02 * np.cos(np.arange(true.shape[-1])))
+    np.testing.assert_allclose(metrics.total_variation_ratio(true, true, GAS), 1.0, rtol=1e-14)
+    ref = metrics.total_variation_ratio(pred, true, GAS)
+    np.testing.assert_allclose(metrics.total_variation_ratio(3.0 * pred, 3.0 * true, GAS), ref, rtol=1e-12)
+    np.testing.assert_allclose(metrics.total_variation_ratio(np.roll(pred, 9, -1), np.roll(true, 9, -1), GAS),
+                               ref, rtol=1e-12)
+
+
+def test_tv_ratio_spike_matches_hand_value() -> None:
+    """Un pico de altura ``ε`` en una meseta añade ``2ε`` a ``TV = 2Δ``: cociente ``1 + ε/Δ``."""
+    true = _compressive_step(128)[None]
+    pred = true.copy()
+    pred[0, 0, 64] += 0.05                       # rho en la meseta interior (u = 0.5, p sin cambio)
+    pred[0, 1, 64] += 0.05 * 0.5                 # rho u: mantiene u
+    pred[0, 2, 64] += 0.5 * 0.05 * 0.5 ** 2      # E: mantiene p
+    tv = metrics.total_variation_ratio(pred, true, GAS)
+    np.testing.assert_allclose(tv[0], [1.0 + 0.05 / 0.5, 1.0], rtol=1e-12)
+
+
+def test_tv_ratio_below_one_for_smoothing() -> None:
+    """Una media móvil periódica es TVD: la predicción suavizada tiene ``TV <= TV(true)``."""
+    true = _compressive_step(128)[None]
+    smooth = (np.roll(true, 1, -1) + true + np.roll(true, -1, -1)) / 3.0
+    assert np.all(metrics.total_variation_ratio(smooth, true, GAS) <= 1.0 + 1e-12)
+
+
+@pytest.mark.parametrize("k_c", [8, 16, 32])
+def test_overshoot_recovers_gibbs_constant(k_c: int) -> None:
+    """Serie de Fourier truncada de un escalón: sobreoscilación ``~0.0895`` del salto para todo ``k_c``.
+
+    Es la constante de Wilbraham-Gibbs, ``Si(π)/π - 1/2 ≈ 0.0895``. Con
+    ``k_c = 8`` el primer lóbulo está a ``1/16`` del salto: la ventana de
+    ``±8`` celdas lo perdía (daba 0); la ventana física de ``0.078`` lo ve.
+    """
+    true = _compressive_step(1024)[None]
+    over = metrics.shock_overshoot(_fourier_truncated(true, k_c), true, GAS)
+    np.testing.assert_allclose(over[0], 0.0895, atol=6e-3)
+
+
+def test_overshoot_independent_of_resolution() -> None:
+    """La misma función truncada (``k_c = 8``) da la misma sobreoscilación en 256 y 1024 celdas."""
+    vals = [metrics.shock_overshoot(_fourier_truncated(_compressive_step(nx)[None], 8),
+                                    _compressive_step(nx)[None], GAS)[0] for nx in (256, 1024)]
+    np.testing.assert_allclose(vals[0], vals[1], atol=5e-3)
+    assert np.all(vals[0] > 0.08)
+
+
+def test_overshoot_hand_bump_inside_and_outside_window() -> None:
+    """Un sobrepico ``h`` en ``p`` a ``0.05`` del choque da ``h/Δp``; a ``0.15`` no cuenta."""
+    nx = 200
+    true = _compressive_step(nx)[None]
+    for dist, expected in ((0.05, 0.3), (0.15, 0.0)):
+        pred = true.copy()
+        j = int(0.75 * nx - dist * nx)           # meseta interior, a la izquierda del choque
+        pred[0, 2, j] += 0.3 / (GAS.gamma - 1.0)  # p + 0.3 con rho y u iguales
+        over = metrics.shock_overshoot(pred, true, GAS)
+        assert over[0, 0] == 0.0
+        assert over[0, 1] == pytest.approx(expected, abs=1e-12)
+
+
+def test_overshoot_zero_for_monotone_smoothing_and_nan_without_shocks() -> None:
+    """Suavizar sin salirse del rango da 0; una verdad sin choques da ``NaN``."""
+    true = _compressive_step(128)[None]
+    smooth = (np.roll(true, 1, -1) + true + np.roll(true, -1, -1)) / 3.0
+    np.testing.assert_array_equal(metrics.shock_overshoot(smooth, true, GAS), 0.0)
+    calm = _smooth_batch(1)
+    calm[0] = _U(np.ones(64), np.zeros(64), np.ones(64))
+    assert np.all(np.isnan(metrics.shock_overshoot(calm, calm, GAS)))
+
+
+@pytest.mark.parametrize("half_width", [0.001, 0.6])
+def test_overshoot_rejects_degenerate_window(half_width: float) -> None:
+    true = _compressive_step(64)[None]
+    with pytest.raises(ValueError):
+        metrics.shock_overshoot(true, true, GAS, half_width=half_width)
+
+
+def test_summarize_ignores_nan_and_reports_valid_count() -> None:
+    """Las muestras sin choques (``NaN``) no contaminan la media y se cuentan en ``n_valid``."""
+    out = metrics.summarize({"o": np.array([0.1, np.nan, 0.3])}, np.array(["riemann"] * 3))
+    assert out["all"]["o"]["mean"] == pytest.approx(0.2)
+    assert out["all"]["o"]["n_valid"] == 2
+    full = metrics.summarize({"o": np.array([0.1, 0.3])}, np.array(["riemann"] * 2))
+    assert "n_valid" not in full["all"]["o"]
+
+
+def test_overshoot_per_sample_is_the_worst_shock() -> None:
+    """Dos choques (``x = 0.4`` y ``0.9``) con sobrepicos de ``p`` de 0.3 y 0.1: la muestra vale 0.3, no la media."""
+    nx = 200
+    x = (np.arange(nx) + 0.5) / nx
+    fast = ((x > 0.1) & (x < 0.4)) | ((x > 0.6) & (x < 0.9))
+    true = _U(np.where(fast, 1.0, 0.5), np.where(fast, 0.5, -0.5), np.where(fast, 2.0, 1.0))[None]
+    assert metrics.shock_centers(true[0], GAS).size == 2
+    pred = true.copy()
+    for x_shock, h in ((0.4, 0.3), (0.9, 0.1)):
+        pred[0, 2, int((x_shock - 0.05) * nx)] += h / (GAS.gamma - 1.0)
+    assert metrics.shock_overshoot(pred, true, GAS)[0, 1] == pytest.approx(0.3, abs=1e-12)
