@@ -16,6 +16,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt  # backend: lo fija quien importa (Agg en run_all.py)
 import numpy as np
 
+from src.evaluation.metrics import relative_l2_by_variable, shock_centers
 from src.evaluation.solver_verification import TORO_PROBLEMS
 from src.solvers.exact_riemann import exact_riemann_solution
 from src.solvers.muscl_hllc import solve
@@ -113,3 +114,146 @@ def make_e1_figures(metrics: dict, fig_dir: Path) -> list[Path]:
     plot_toro_profiles("test3", 200, paths[1])
     plot_e1_convergence(metrics, paths[2])
     return paths
+
+
+# --- E2–E4: figura conjunta del FNO -------------------------------------------------
+
+FAMILY_LABELS: dict[str, str] = {"riemann": "Familia A (Riemann)", "smooth": "Familia B (suave)"}
+ZOOM_HALF_WIDTH: float = 0.1
+
+
+def select_shock_zoom(test: dict[str, np.ndarray], U_pred_base: np.ndarray,
+                      gas: GasParams = GasParams()) -> tuple[int, int]:
+    """Muestra y choque representativos para el detalle de E3, elegidos sin mirar las figuras.
+
+    Muestra: la de la familia A cuyo error L2 con el modelo base es la mediana
+    de su familia. Choque: el de mayor salto de presión de la verdad en esa muestra.
+
+    Returns:
+        ``(índice de la muestra, índice de la celda del choque)``.
+    """
+    riemann = np.flatnonzero(np.asarray(test["family"]) == "riemann")
+    l2 = relative_l2_by_variable(U_pred_base[riemann], test["UT"][riemann])[:, 0]
+    i = int(riemann[np.argsort(l2)[len(l2) // 2]])
+    p = conservative_to_primitive(test["UT"][i], gas)[2]
+    centers = shock_centers(test["UT"][i], gas)
+    jumps = np.abs(np.roll(p, -1)[centers] - np.roll(p, 1)[centers])
+    return i, int(centers[np.argmax(jumps)])
+
+
+def _log_ticks(ax: plt.Axes, ticks: tuple[float, ...]) -> None:
+    """Marcas legibles (0.03, 0.1, ...) en un eje y logarítmico."""
+    ax.set_yticks(ticks, [f"{t:g}" for t in ticks])
+    ax.yaxis.set_minor_formatter(plt.NullFormatter())
+
+
+def plot_fno_e2_e4(e2: dict, e4: dict, zoom: dict | None, out_path: Path) -> None:
+    """Figura de tres paneles para E2–E4.
+
+    (a) E2: L2 medio frente a ``N`` (log-log) por familia, con la persistencia
+    ``U_pred = U0`` como referencia (punteada). (b) E3: ``p`` junto a un choque,
+    verdad y predicciones con ``k_c = 8, 16, 32``; si ``zoom`` es ``None``
+    (faltan las predicciones, que no se versionan), el panel lo indica. (c) E4:
+    L2 medio frente a ``N_x`` por familia: evaluación directa (``k_c = 16``),
+    predicción en 256 repetida y suelo del solver repetido.
+
+    Color = familia; estilo de línea = tipo de curva (leyenda común arriba).
+
+    Args:
+        e2, e4: ``metrics.json`` de E2 y E4.
+        zoom: ``{"dx", "p_true", "p_pred": {k_c: p}}``: distancia al choque y presiones.
+    """
+    from matplotlib.lines import Line2D
+
+    fig, axes = plt.subplots(1, 3, figsize=(TEXT_WIDTH_IN, 2.55))
+    fams = ("riemann", "smooth")
+
+    ax = axes[0]
+    sizes = [r["n_train"] for r in e2["runs"].values()]
+    for k, fam in enumerate(fams):
+        l2 = [r["metrics"][fam]["l2_total"]["mean"] for r in e2["runs"].values()]
+        ax.loglog(sizes, l2, marker=MARKERS[k], ms=4.5, color=SERIES[k])
+        ax.axhline(e2["baseline_persistence"][fam]["l2_total"]["mean"], color=SERIES[k], lw=0.9, ls=":")
+    glob = [r["metrics"]["all"]["l2_total"]["mean"] for r in e2["runs"].values()]
+    slope = np.polyfit(np.log(sizes), np.log(glob), 1)[0]
+    ax.annotate(f"global $\\propto N^{{{slope:.2f}}}$", (0.04, 0.04), xycoords="axes fraction",
+                fontsize=7.5, color=INK_SOFT)
+    ax.set_xlabel(r"$N$ (muestras de entrenamiento)")
+    ax.set_ylabel(r"Error $L^2$ relativo medio")
+    ax.set_title("(a) E2: tamaño del conjunto", fontsize=9)
+    ax.set_xticks(sizes, [str(n) for n in sizes])
+    ax.xaxis.set_minor_formatter(plt.NullFormatter())
+    _log_ticks(ax, (0.03, 0.1, 0.3, 0.7))
+
+    ax = axes[1]
+    if zoom is None:
+        ax.text(0.5, 0.5, "predicciones no disponibles\n(python run_all.py --rerun)", ha="center",
+                va="center", transform=ax.transAxes, fontsize=7.5, color=INK_SOFT)
+    else:
+        ax.plot(zoom["dx"], zoom["p_true"], color=INK, lw=1.1, label="Solver")
+        for k, (k_c, p) in enumerate(sorted(zoom["p_pred"].items())):
+            ax.plot(zoom["dx"], p, color=SERIES[3 + k], lw=1.0, marker=MARKERS[2 + k], ms=2.5,
+                    markevery=4, label=f"$k_c={k_c}$")
+        ax.set_xlim(zoom["dx"][0], zoom["dx"][-1])
+        lo, hi = ax.get_ylim()
+        ax.set_ylim(lo, hi + 0.45 * (hi - lo))          # banda libre para la leyenda
+        ax.legend(loc="upper center", ncol=2, fontsize=7, columnspacing=0.8, handlelength=1.6)
+    ax.set_xlabel(r"$x - x_{\mathrm{choque}}$")
+    ax.set_ylabel(r"$p$")
+    ax.set_title("(b) E3: detalle de un choque", fontsize=9)
+
+    ax = axes[2]
+    base = next(r for r in e4["runs"].values() if r["k_c"] == 16)
+    nxs = [int(k[2:]) for k in base["nx"]]
+    fine = [int(k[2:]) for k in e4["solver_repeat"]]
+    for k, fam in enumerate(fams):
+        ax.loglog(nxs, [v["metrics"][fam]["l2_total"]["mean"] for v in base["nx"].values()],
+                  marker=MARKERS[k], ms=4.5, color=SERIES[k])
+        ax.loglog(fine, [v["metrics"][fam]["l2_total"]["mean"] for v in base["fno_repeat"].values()],
+                  marker=MARKERS[k], ms=4.5, mfc="none", ls="--", lw=1.0, color=SERIES[k])
+        ax.loglog(fine, [v["metrics"][fam]["l2_total"]["mean"] for v in e4["solver_repeat"].values()],
+                  marker="x", ms=4, ls=":", lw=1.0, color=SERIES[k])
+    ax.set_xticks(nxs, [str(n) for n in nxs])
+    ax.xaxis.set_minor_formatter(plt.NullFormatter())
+    _log_ticks(ax, (0.01, 0.03, 0.1, 0.3))
+    ax.set_ylim(0.009, 0.35)
+    ax.set_xlabel(r"$N_x$ de evaluación")
+    ax.set_title("(c) E4: superresolución", fontsize=9)
+
+    gray = INK_SOFT
+    handles = [Line2D([], [], color=SERIES[0], marker=MARKERS[0], ms=4.5, label=FAMILY_LABELS["riemann"]),
+               Line2D([], [], color=SERIES[1], marker=MARKERS[1], ms=4.5, label=FAMILY_LABELS["smooth"]),
+               Line2D([], [], color=gray, ls=":", lw=0.9, label=r"(a) persistencia $U_{\mathrm{pred}}=U_0$"),
+               Line2D([], [], color=gray, marker="o", ms=4, label=r"(c) FNO directo ($k_c=16$)"),
+               Line2D([], [], color=gray, marker="o", ms=4, mfc="none", ls="--", lw=1.0,
+                      label="(c) FNO en 256 repetido"),
+               Line2D([], [], color=gray, marker="x", ms=4, ls=":", lw=1.0, label="(c) solver 256 repetido")]
+    fig.tight_layout(rect=(0, 0, 1, 0.80))
+    fig.legend(handles=handles, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 1.0), fontsize=7.5)
+    fig.savefig(out_path, metadata=PDF_METADATA)
+    plt.close(fig)
+
+
+def make_fno_e2_e4_figure(e2: dict, e4: dict, test: dict[str, np.ndarray] | None,
+                          preds: dict[int, np.ndarray] | None, fig_dir: Path,
+                          gas: GasParams = GasParams()) -> Path:
+    """Prepara el detalle de E3 (si hay datos y predicciones) y dibuja ``fno_e2_e4.pdf``.
+
+    Args:
+        test: ``test_256`` (``UT``, ``family``) o ``None``.
+        preds: ``k_c -> U_pred`` de E3 en ``test_256`` o ``None``.
+    """
+    apply_style()
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    zoom = None
+    if test is not None and preds:
+        i, j = select_shock_zoom(test, preds[16], gas)
+        nx = test["UT"].shape[-1]
+        w = int(round(ZOOM_HALF_WIDTH * nx))
+        idx = (np.arange(j - w, j + w + 1)) % nx
+        to_p = lambda U: conservative_to_primitive(U, gas)[2][idx]  # noqa: E731
+        zoom = {"dx": np.arange(-w, w + 1) / nx, "p_true": to_p(test["UT"][i]),
+                "p_pred": {k_c: to_p(U[i]) for k_c, U in preds.items()}, "sample": i}
+    path = fig_dir / "fno_e2_e4.pdf"
+    plot_fno_e2_e4(e2, e4, zoom, path)
+    return path

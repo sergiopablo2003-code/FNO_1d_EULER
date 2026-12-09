@@ -812,3 +812,44 @@ verificaciones y errores detectados.
     - un `k_c` más alto no mejora la superresolución;
     - la fracción física (93–94.5 %) y `ε_cons` no cambian con la malla. La sobreoscilación mediana de `p` baja ligeramente (0.080 → 0.074 con `k_c = 16`), igual que en la referencia repetida;
     - inferencia por muestra en CPU: 7.2 / 10.7 / 15.7 ms con `k_c = 16`, frente a 0.08 / 0.20 / 0.55 s del solver (dato para E7).
+
+### [2026-12-09] - Fase 4.5a: código y tests de E5 (directo frente a autorregresivo)
+- **Prompt / Objetivo:** Implementar E5. Decisiones del usuario, todas en la opción (a):
+  - `n` ∈ {2, 5, 10}, con el directo (`n1000` de E2) como `n = 1`;
+  - el mismo presupuesto de 6400 pasos del optimizador;
+  - entrenamiento de un paso, con cada par independiente.
+
+  Los resultados irán en la 4.5b, cuando termine el entrenamiento.
+- **Cambios producidos:**
+  - `src/training/experiments.py`:
+    - `trajectory_pairs`: pares con `Δt = T/n` a partir de las instantáneas de `U_traj`;
+    - `rollout`: aplica el modelo `n` veces, muestra a muestra, sin cortar los estados no físicos, y mide el tiempo total;
+    - `_growth`: L2 frente a `U_traj`, `ε_cons(E)` y fracción física en cada paso;
+    - `run_e5`: guarda `predictions.npz` con las claves estándar más `U_rollout`.
+  - `run_all.py`: etapa `--stage e5`.
+  - `tests/test_experiments.py` (+6):
+    - índices de `trajectory_pairs` con `n` = 1, 5 y 10, y rechazo de `n` que no divide a 10;
+    - despliegue con un paso exacto (traslación de una celda): el estado `k` es exactamente `roll(U0, k)`;
+    - despliegue igual a llamadas sucesivas;
+    - crecimiento nulo para el despliegue exacto y valor a mano para la persistencia;
+    - presupuesto, formas y consistencia de `run_e5`; inclusión del directo y rechazo si sus predicciones no cuadran.
+- **Verificación / Errores detectados:**
+  - Prueba rápida: en la primera ejecución el test estaba recortado a 20 muestras y las predicciones del directo eran de 200. `run_e5` lanzó el error de forma, que es el comportamiento correcto; el fallo era de la prueba.
+  - Test de mutación con 6 fallos (objetivo igual a la entrada, índices equivocados, reiniciar desde `U0`, instantánea de referencia equivocada, presupuesto con `N` en lugar de pares y penúltimo estado como predicción): todos detectados.
+  - `pytest`: 274 passed.
+
+### [2026-12-09] - Fase R1a: figura conjunta de E2–E4 para el informe
+- **Prompt / Objetivo:** El usuario pidió ir redactando los resultados de E2–E4 en el informe mientras E5 entrena. Se aprobó dividirlo en R1a (figura) y R1b (texto).
+- **Cambios producidos:**
+  - `src/evaluation/figures.py`:
+    - `select_shock_zoom`: regla fijada antes de ver la figura; la muestra de la familia A con el error mediano del modelo base y su choque de mayor salto de presión;
+    - `plot_fno_e2_e4` y `make_fno_e2_e4_figure`: (a) L2 frente a `N` con la persistencia; (b) detalle de `p` junto al choque con `k_c` = 8, 16 y 32; (c) L2 frente a `N_x` con la evaluación directa, el FNO repetido y el suelo del solver.
+  - `run_all.py`: la etapa `e4` dibuja la figura. Si faltan los datos o los `predictions.npz` (fuera de Git), el panel (b) queda vacío con un aviso.
+  - `results/figures/fno_e2_e4.pdf`.
+  - `tests/test_figures.py` (nuevo, 3 tests): la regla de selección con errores conocidos; la figura sin predicciones; la figura determinista byte a byte.
+- **Verificación / Errores detectados:**
+  - **Revisión visual:** la primera versión tenía la leyenda encima de los datos en (b) y (c), las líneas de persistencia sin etiqueta y ejes logarítmicos con una sola marca. Se corrigió con una leyenda común (color = familia, estilo = tipo de curva), marcas `0.03, 0.1, 0.3` y la distancia al choque en (b), porque la ventana cruzaba el borde periódico.
+  - El validador de paleta de la guía de visualización no se pudo ejecutar (no hay `node`). Se mantiene la paleta de E1 con codificación redundante: marcador, estilo de línea y color.
+  - Test de mutación con 3 fallos: muestra de mayor error en lugar de la mediana y primer choque en lugar del mayor, detectados. **Sobrevivió** ignorar la familia: con los errores sintéticos iniciales, la mediana global coincidía con la de la familia A. Se cambiaron los errores de la familia B para que no coincidan y ahora se detecta.
+  - **Hallazgo para el texto:** en la muestra elegida (test 2, choque en la celda 234), el error del FNO lo domina el **desplazamiento del choque** (~3 celdas), más que la sobreoscilación de Gibbs.
+  - `pytest`: 277 passed.
