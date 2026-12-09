@@ -32,7 +32,7 @@ import torch
 
 from src.evaluation import metrics
 from src.models.fno1d import FNO1dConfig, NormalizedFNO1d
-from src.state import FloatArray, GasParams
+from src.state import FloatArray, GasParams, conservative_to_primitive
 from src.training.trainer import TrainConfig, evaluate_model, train_model
 
 BASE_MODEL = FNO1dConfig(in_channels=3, out_channels=3, n_modes=32, hidden_channels=64, n_layers=4)
@@ -413,5 +413,91 @@ def run_e5(out_dir: Path, train: dict[str, np.ndarray], test: dict[str, np.ndarr
             **_full_report(states[:, -1], test, gas),
             "growth": _growth(states, test, n, gas),
         }
+    (out_dir / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    return result
+
+
+def ood_case_report(U_pred: FloatArray, case: dict[str, np.ndarray], gas: GasParams) -> dict[str, float]:
+    """Métricas de UNA predicción ``(1, 3, Nx)`` en un caso fuera de distribución (sin resumir)."""
+    l2 = metrics.relative_l2_by_variable(U_pred, case["UT"])[0]
+    cons = metrics.conservation_error(U_pred, case["U0"], gas)[0]
+    pos = metrics.positivity_report(U_pred, gas)
+    tv = metrics.total_variation_ratio(U_pred, case["UT"], gas)[0]
+    over = metrics.shock_overshoot(U_pred, case["UT"], gas)[0]
+    out = {f"l2_{k}": float(l2[i]) for i, k in enumerate(metrics.L2_KEYS)}
+    out.update({f"cons_{k}": float(cons[i]) for i, k in enumerate(metrics.CONS_KEYS)})
+    out.update({"rho_min": float(pos["rho_min"][0]), "p_min": float(pos["p_min"][0]),
+                "physical": bool(pos["physical"][0])})
+    out.update({f"tv_ratio_{k}": float(tv[i]) for i, k in enumerate(metrics.GIBBS_KEYS)})
+    out.update({f"overshoot_{k}": float(over[i]) for i, k in enumerate(metrics.GIBBS_KEYS)})
+    return out
+
+
+def run_e6(out_dir: Path, train: dict[str, np.ndarray], test: dict[str, np.ndarray],
+           ood: dict[str, dict[str, np.ndarray]], gas: GasParams, base: tuple[dict, Path],
+           autoregressive: tuple[dict, Path], model_cfg: FNO1dConfig = BASE_MODEL,
+           base_train: TrainConfig = BASE_TRAIN, target_steps: int = TARGET_STEPS) -> dict:
+    """E6: variables de entrada (conservativas frente a primitivas) y casos fuera de distribución.
+
+    1. Entrena un modelo con ENTRADA primitiva ``W(0) = (rho, u, p)`` y la misma
+       salida conservativa ``U(T)`` que el modelo base (decisión de la Fase 4.6:
+       sólo cambia la entrada), con la misma arquitectura y presupuesto. Se
+       compara con el base en ``test``.
+    2. Evalúa en cada caso de ``ood`` (Sod, Lax, Shu-Osher; ``N = 1``) el
+       directo conservativo, el directo primitivo, el autorregresivo y la
+       persistencia ``U_pred = U0``.
+
+    Args:
+        base: ``(resumen, carpeta)`` del directo conservativo (``n1000`` de E2).
+        autoregressive: ``(resumen, carpeta)`` de un run de E5; su resumen
+            debe tener ``n`` (pasos del despliegue).
+
+    Returns:
+        ``{"inputs": {"conservative": ..., "primitive": ...}, "ood": {caso:
+        {modelo: métricas}}}``. Escribe ``out_dir/metrics.json``,
+        ``out_dir/primitive/{model.pt, predictions.npz}`` y
+        ``out_dir/ood_predictions.npz`` (claves ``<caso>__<modelo>``).
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    to_w = lambda U: conservative_to_primitive(np.asarray(U, dtype=float), gas)  # noqa: E731
+
+    # 1. Entrada primitiva frente a conservativa
+    cfg = replace(base_train, epochs=epochs_for_steps(train["U0"].shape[0], base_train.batch_size, target_steps))
+    prim_dir = out_dir / "primitive"
+    prim_dir.mkdir(parents=True, exist_ok=True)
+    torch.manual_seed(cfg.seed)
+    prim = NormalizedFNO1d(model_cfg)
+    history = train_model(prim, to_w(train["U0"]), train["UT"], cfg)
+    torch.save(prim.state_dict(), prim_dir / "model.pt")
+    ev = evaluate_model(prim, to_w(test["U0"]), test["UT"], device=cfg.device)
+    np.savez_compressed(prim_dir / "predictions.npz", U_pred=ev["U_pred"], inference_times=ev["inference_times"])
+    base_summary, base_dir = base
+    with np.load(base_dir / "predictions.npz") as pred:
+        base_pred = pred["U_pred"]
+    result: dict = {"inputs": {
+        "conservative": {"reused_from": f"{base_dir.parent.name}/{base_dir.name}",
+                         "final_loss": base_summary["final_loss"], **_full_report(base_pred, test, gas)},
+        "primitive": {"input": "W = (rho, u, p)", "model_config": asdict(model_cfg),
+                      "train_config": asdict(cfg), "train_time_s": float(history["train_time_s"]),
+                      "loss": [float(v) for v in history["loss"]], "final_loss": float(history["loss"][-1]),
+                      "inference_time_mean_s": float(np.mean(ev["inference_times"])),
+                      **_full_report(ev["U_pred"], test, gas)},
+    }, "ood": {}}
+
+    # 2. Casos fuera de distribución
+    cons_model = load_trained_model(*base)
+    auto_summary, auto_dir = autoregressive
+    auto_model, n_auto = load_trained_model(auto_summary, auto_dir), int(auto_summary["n"])
+    arrays: dict[str, np.ndarray] = {}
+    for name, case in ood.items():
+        preds = {
+            "persistence": np.asarray(case["U0"], dtype=float),
+            "direct_conservative": evaluate_model(cons_model, case["U0"], case["UT"])["U_pred"],
+            "direct_primitive": evaluate_model(prim, to_w(case["U0"]), case["UT"])["U_pred"],
+            f"autoregressive_n{n_auto}": rollout(auto_model, case["U0"], n_auto)[0][:, -1],
+        }
+        result["ood"][name] = {model: ood_case_report(U, case, gas) for model, U in preds.items()}
+        arrays.update({f"{name}__{model}": U for model, U in preds.items()})
+    np.savez_compressed(out_dir / "ood_predictions.npz", **arrays)
     (out_dir / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result

@@ -15,9 +15,9 @@ Uso::
 
     pytest && python run_all.py            # figuras a partir de resultados guardados
     python run_all.py --rerun              # recalcula todo
-    python run_all.py --stage data         # sólo una etapa (all, e1, data, e2, e3, e4, e5)
+    python run_all.py --stage data         # sólo una etapa (all, e1, data, e2, e3, e4, e5, e6)
 
-Las etapas de la Fase 4 (``e2``, ``e3``, ...) entrenan FNO en CPU (E2: unos 50 min; E3: unos 40; E5: unos 60)
+Las etapas de la Fase 4 (``e2``, ``e3``, ...) entrenan FNO en CPU (E2: unos 50 min; E3: unos 40; E5: unos 60; E6: unos 20)
 sólo si falta su ``metrics.json`` o con ``--rerun``. ``e4`` sólo evalúa los modelos de E3.
 """
 
@@ -44,7 +44,7 @@ from src.data.ood import OOD_NAMES, generate_ood_case  # noqa: E402
 from src.evaluation.figures import make_e1_figures, make_fno_e2_e4_figure  # noqa: E402
 from src.evaluation.solver_verification import run_e1  # noqa: E402
 from src.state import GasParams  # noqa: E402
-from src.training.experiments import load_split, run_e2, run_e3, run_e4, run_e5  # noqa: E402
+from src.training.experiments import load_split, run_e2, run_e3, run_e4, run_e5, run_e6  # noqa: E402
 
 ROOT: Path = Path(__file__).resolve().parent
 RESULTS_DIR: Path = ROOT / "results"
@@ -200,12 +200,36 @@ def stage_e5(rerun: bool) -> None:
               f"inferencia {1e3 * r['inference_time_mean_s']:.1f} ms")
 
 
+def stage_e6(rerun: bool) -> None:
+    """E6: entrada primitiva frente a conservativa y casos fuera de distribución."""
+    print("[E6] fuera de distribución y variables de entrada")
+    out_dir = RESULTS_DIR / "E6_ood_and_variables"
+
+    def run() -> dict:
+        e2_dir, e5_dir = RESULTS_DIR / "E2_dataset_size", RESULTS_DIR / "E5_direct_vs_autoregressive"
+        e2 = json.loads((e2_dir / "metrics.json").read_text(encoding="utf-8"))
+        e5 = json.loads((e5_dir / "metrics.json").read_text(encoding="utf-8"))
+        train = load_split(DATA_DIR / f"train_{NX_TRAIN}.npz")
+        test = load_split(DATA_DIR / f"test_{NX_TRAIN}.npz")
+        ood = {name: load_split(DATA_DIR / "ood" / f"{name}.npz") for name in OOD_NAMES}
+        return run_e6(out_dir, train, test, ood, GasParams(), base=(e2["runs"]["n1000"], e2_dir / "n1000"),
+                      autoregressive=(e5["runs"]["n5"], e5_dir / "n5"))
+
+    metrics = _load_or_run(out_dir / "metrics.json", rerun, run)
+    for name, r in metrics["inputs"].items():
+        a = r["metrics"]["all"]
+        print(f"  entrada {name}: L2 {a['l2_total']['mean']:.4f}, física {a['physical']:.3f}")
+    for case, models in metrics["ood"].items():
+        print(f"  {case}: " + ", ".join(f"{m} {v['l2_total']:.3f}{'' if v['physical'] else ' (no física)'}"
+                                        for m, v in models.items()))
+
+
 def main() -> None:
     """Ejecuta el pipeline completo en orden de fases."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--rerun", action="store_true",
                         help="recalcula todas las métricas en lugar de leer metrics.json")
-    parser.add_argument("--stage", choices=("all", "e1", "data", "e2", "e3", "e4", "e5"), default="all",
+    parser.add_argument("--stage", choices=("all", "e1", "data", "e2", "e3", "e4", "e5", "e6"), default="all",
                         help="etapa a ejecutar (por defecto, todas)")
     args = parser.parse_args()
     if args.stage in ("all", "e1"):
@@ -221,7 +245,9 @@ def main() -> None:
         stage_e4(args.rerun)
     if args.stage in ("all", "e5"):
         stage_e5(args.rerun)
-    # Fase 4: experimentos E6–E7                       -> pendiente
+    if args.stage in ("all", "e6"):
+        stage_e6(args.rerun)
+    # Fase 4: experimento E7                           -> pendiente
 
 
 if __name__ == "__main__":
