@@ -126,53 +126,30 @@ densidades y presiones a valores de referencia $\rho_0$, $p_0$, velocidades a
 $\sqrt{p_0/\rho_0}$ y tiempos a $L/\sqrt{p_0/\rho_0}$. Un estado es
 \emph{admisible} si $\rho>0$ y $p>0$.
 
-\subsection{Hiperbolicidad y estructura de ondas}
+\subsection{Ondas y discontinuidades}
 
-Para soluciones suaves, \eqref{eq:euler} equivale a
-$\partial_t U + A(U)\,\partial_x U = 0$ con $A=\partial F/\partial U$, cuyos
-autovalores son reales y distintos,
-\begin{equation}
-  \lambda_1=u-c,\qquad \lambda_2=u,\qquad \lambda_3=u+c,\qquad
-  c=\sqrt{\gamma p/\rho},
-\end{equation}
-de modo que el sistema es estrictamente hiperbólico: la información se propaga
-con velocidades finitas a lo largo de tres familias de características. Las
-familias 1 y 3 (ondas acústicas) son \emph{genuinamente no lineales}: sus
-características pueden converger y formar \emph{choques}, o divergir y formar
-\emph{rarefacciones}. La familia 2 es \emph{linealmente degenerada}: transporta
-discontinuidades de contacto, a través de las cuales saltan $\rho$ y la
-temperatura pero no $u$ ni $p$.
-
-\subsection{Soluciones débiles y condiciones de salto}
-
-Como las características no lineales se cruzan en tiempo finito, incluso datos
-iniciales suaves desarrollan discontinuidades. Las soluciones se entienden
-entonces en sentido débil, a partir de la forma integral de \eqref{eq:euler}
-sobre cualquier intervalo $[x_1,x_2]$:
+El sistema es estrictamente hiperbólico: el jacobiano $A=\partial F/\partial U$
+tiene autovalores reales y distintos $\lambda_{1,2,3}=u-c,\ u,\ u+c$, con
+$c=\sqrt{\gamma p/\rho}$, así que la información viaja a velocidad finita en
+tres familias de ondas. Las acústicas (1 y 3) son no lineales: sus
+características convergen en \emph{choques} o divergen en \emph{rarefacciones}.
+La familia 2 transporta \emph{discontinuidades de contacto}, donde saltan $\rho$
+y la temperatura pero no $u$ ni $p$. Como las características se cruzan en
+tiempo finito, incluso datos suaves desarrollan choques, y las soluciones se
+entienden en sentido débil, a partir de la forma integral
 \begin{equation}
   \frac{\mathrm d}{\mathrm dt}\int_{x_1}^{x_2} U\,\mathrm dx
   = F\bigl(U(x_1,t)\bigr)-F\bigl(U(x_2,t)\bigr).
   \label{eq:integral}
 \end{equation}
-Una discontinuidad que se mueve con velocidad $S$ debe cumplir las condiciones
-de Rankine--Hugoniot, $S\,[U]=[F(U)]$, donde $[\cdot]$ denota el salto a través
-de ella. Las soluciones débiles no son únicas: se selecciona la físicamente
-relevante con una condición de entropía, que admite choques compresivos y
-descarta choques de expansión.
-
-\subsection{El problema de Riemann}
-
-El problema de Riemann es el problema de valor inicial con dos estados
-constantes, $W=W_L$ para $x<x_0$ y $W=W_R$ para $x>x_0$. Su solución es
-autosemejante, función solo de $\xi=(x-x_0)/t$, y consta de tres ondas, una por
-familia: una onda izquierda (choque o rarefacción), un contacto y una onda
-derecha. Entre ellas aparece una \emph{región estrella} con presión $p^*$ y
-velocidad $u^*$ comunes, determinadas por la ecuación algebraica
-$f_L(p^*)+f_R(p^*)+(u_R-u_L)=0$ \cite{toro2009}. Su relevancia es doble: el
-tubo de choque de Sod \cite{sod1978} y los demás problemas de Riemann de Toro
-son casos de prueba con solución exacta, y el problema de Riemann en cada cara
-de la malla es la base de los esquemas de volúmenes finitos tipo Godunov
-(sección~\ref{sec:solvers}).
+Una discontinuidad de velocidad $S$ cumple Rankine--Hugoniot, $S\,[U]=[F(U)]$,
+y una condición de entropía descarta los choques de expansión. El
+\emph{problema de Riemann} (dos estados constantes $W_L$, $W_R$ separados en
+$x_0$) tiene solución autosemejante en $\xi=(x-x_0)/t$ con tres ondas y una
+región estrella intermedia de presión $p^*$ y velocidad $u^*$ comunes
+\cite{toro2009}. Es a la vez un caso de prueba con solución exacta, como el tubo
+de Sod \cite{sod1978}, y la pieza base de los esquemas de volúmenes finitos de
+tipo Godunov (sección~\ref{sec:solvers}).
 
 \subsection{Dominio periódico y conservación global}
 \label{sec:conservacion}
@@ -206,16 +183,11 @@ genera los conjuntos de entrenamiento y prueba.
 
 \subsection{Solver exacto de Riemann}
 
-Siguiendo a Toro \cite[cap.~4]{toro2009}, la presión de la región estrella es
-la raíz de $f(p)=f_L(p)+f_R(p)+(u_R-u_L)$, donde $f_K$ conecta el estado $W_K$
-con la región estrella mediante la relación de Rankine--Hugoniot si $p>p_K$
-(choque) o la relación isentrópica si $p\le p_K$ (rarefacción). La raíz se
-obtiene por Newton--Raphson partiendo de la estimación linealizada PVRS, con
-criterio de parada relativo $10^{-12}$, y $u^*$ se deduce de $f_L$ y $f_R$. La
-solución se muestrea después, de forma vectorizada, en $\xi=(x-x_0)/t$,
-distinguiendo a cada lado del contacto entre estado inicial, región estrella y
-abanico de rarefacción. Los estados que generarían vacío,
-$u_R-u_L\ge 2(c_L+c_R)/(\gamma-1)$, se rechazan explícitamente.
+Siguiendo a Toro \cite[cap.~4]{toro2009}, $p^*$ es la raíz de
+$f_L(p)+f_R(p)+(u_R-u_L)=0$, donde $f_K$ es la relación de Rankine--Hugoniot
+(choque, $p>p_K$) o la isentrópica (rarefacción, $p\le p_K$). Se resuelve por
+Newton--Raphson desde la estimación PVRS, con tolerancia relativa $10^{-12}$, y
+la solución se muestrea en $\xi$. Los datos que generarían vacío se rechazan.
 
 \subsection{Esquema MUSCL--Hancock con flujo HLLC}
 
@@ -249,18 +221,10 @@ El paso temporal es $\Delta t=\mathrm{CFL}\,\Delta x/\max_i(|u_i|+c_i)$ con
 $\mathrm{CFL}=0{,}9$, y el último paso se recorta para alcanzar $T$ exactamente.
 Los contornos son periódicos (datos del FNO) o transmisivos (problemas de Toro),
 impuestos con dos celdas fantasma, y tras cada paso se comprueba que el estado
-sigue siendo admisible.
-
-\subsection{Verificación por pruebas automáticas}
-
-Ambos solvers se validan con 107 pruebas (\texttt{pytest}, 2,5\,s) diseñadas a
-partir de la física y no de la implementación: valores tabulados de Toro,
-Rankine--Hugoniot e invariantes de Riemann onda a onda, autosemejanza,
-invariancia galileana y de reflexión, conservación periódica con
-$|\Delta\!\int U|/\!\int|U|<10^{-14}$, positividad y contacto estacionario
-exacto. Para comprobar que las pruebas no son triviales se introdujeron errores
-deliberados en el código (signos, limitador, celdas fantasma, flujos): todos
-fueron detectados.
+sigue siendo admisible. Ambos solvers están cubiertos por 107 pruebas
+automáticas basadas en la física (valores de Toro, Rankine--Hugoniot,
+invariancias, conservación periódica a $10^{-14}$ y positividad), comprobadas
+introduciendo errores deliberados en el código.
 
 % ================================================================ E1--E7
 \section{E1: verificación del solver}
@@ -478,7 +442,7 @@ La ventana $\delta=0{,}078$ es 1,25 veces la distancia $1/(2k_c)$ del primer
 lóbulo de Gibbs con el menor $k_c$, para que la medida no deje fuera las
 oscilaciones más anchas.
 
-\begin{table}[h]
+\begin{table}[htb]
   \centering
   \small
   \begin{tabular}{@{}rrcccc@{}}
@@ -543,7 +507,7 @@ referencias:
     aporta nada frente a una simple interpolación.
 \end{itemize}
 
-\begin{table}[h]
+\begin{table}[htb]
   \centering
   \small
   \begin{tabular}{@{}rccc@{}}
