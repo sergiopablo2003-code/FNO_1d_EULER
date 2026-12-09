@@ -42,7 +42,11 @@ from src.data.generate import (  # noqa: E402
     select_seeds,
 )
 from src.data.ood import OOD_NAMES, generate_ood_case  # noqa: E402
-from src.evaluation.figures import make_e1_figures, make_fno_e2_e4_figure  # noqa: E402
+from src.evaluation.figures import (  # noqa: E402
+    make_dataset_overview_figure,
+    make_e1_figures,
+    make_fno_e2_e4_figure,
+)
 from src.evaluation.solver_verification import run_e1  # noqa: E402
 from src.solvers.muscl_hllc import solve  # noqa: E402
 from src.state import GasParams, Grid  # noqa: E402
@@ -84,7 +88,14 @@ def stage_data(rerun: bool) -> None:
     print("[data] dataset de Euler 1D")
     if not rerun and all(f.exists() for f in _data_files()):
         print("  ya existe; se omite (usar --rerun para regenerar)")
-        return
+    else:
+        _generate_data()
+    path = make_dataset_overview_figure(load_split(DATA_DIR / f"train_{NX_TRAIN}.npz"), FIGURES_DIR)
+    print(f"  figura {path.relative_to(ROOT)}")
+
+
+def _generate_data() -> None:
+    """Genera los conjuntos de entrenamiento, prueba y OOD (unos 12 min en CPU)."""
     gas, cfg = GasParams(), default_solver_config()
     t0 = time.perf_counter()
     seeds, fams, stats = select_seeds(N_TRAIN, TRAIN_SEED_START, gas, cfg)
