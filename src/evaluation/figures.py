@@ -303,8 +303,11 @@ def plot_mach_hist(ax: plt.Axes, mach0: np.ndarray, machT: dict[str, np.ndarray]
 
 def plot_dataset_overview(train: dict[str, np.ndarray], mach0: np.ndarray,
                           machT: dict[str, np.ndarray], out_path: Path,
-                          gas: GasParams = GasParams()) -> None:
-    """Figura del apéndice B: presión en t = 0 y T de la primera muestra de cada familia, e histograma de Mach."""
+                          gas: GasParams = GasParams(), close: bool = True) -> plt.Figure:
+    """Figura del apéndice B: presión en t = 0 y T de la primera muestra de cada familia, e histograma de Mach.
+
+    Con ``close=False`` la figura queda abierta para mostrarla en un notebook.
+    """
     fig, axes = plt.subplots(1, 3, figsize=(TEXT_WIDTH_IN, 2.3), gridspec_kw={"width_ratios": [1, 1, 1.3]})
     x = train["x"]
     fam = np.asarray(train["family"])
@@ -323,7 +326,9 @@ def plot_dataset_overview(train: dict[str, np.ndarray], mach0: np.ndarray,
     fig.tight_layout()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, metadata=PDF_METADATA)
-    plt.close(fig)
+    if close:
+        plt.close(fig)
+    return fig
 
 
 def make_dataset_overview_figure(train: dict[str, np.ndarray], fig_dir: Path,
@@ -333,4 +338,66 @@ def make_dataset_overview_figure(train: dict[str, np.ndarray], fig_dir: Path,
     mach0, machT = shock_mach_samples(train, gas)
     path = fig_dir / "dataset_overview.pdf"
     plot_dataset_overview(train, mach0, machT, path, gas)
+    return path
+
+
+# --- Apéndice A: FNO de juguete (ecuación del calor) ----------------------------------
+
+def plot_toy_superres(tests: dict[int, dict], preds: dict[int, np.ndarray], rel_l2: dict[int, np.ndarray],
+                      out_path: Path, close: bool = True) -> plt.Figure:
+    """Figura del apéndice A: (a) una muestra mediana predicha en tres mallas; (b) error medio ± desviación.
+
+    Args:
+        tests: ``{N_x: dataset}`` del calor (``x``, ``U0``, ``UT``), con la malla
+            de entrenamiento como primera clave.
+        preds: ``{N_x: U_pred (N, 1, N_x)}``.
+        rel_l2: ``{N_x: error L2 relativo por muestra (N,)}``.
+        close: ``False`` deja la figura abierta para mostrarla en un notebook.
+    """
+    nxs = list(tests)
+    nx_train, nx_fine = nxs[0], nxs[-1]
+    i = int(np.argsort(rel_l2[nx_train])[len(rel_l2[nx_train]) // 2])   # muestra mediana
+    fig, axes = plt.subplots(1, 2, figsize=(TEXT_WIDTH_IN, 2.5), gridspec_kw={"width_ratios": [1.6, 1]})
+
+    ax = axes[0]
+    d = tests[nx_fine]
+    ax.plot(d["x"], d["U0"][i, 0], color=INK_SOFT, lw=1.0, ls="--", label=r"$u(x,0)$")
+    ax.plot(d["x"], d["UT"][i, 0], color=INK, lw=2.2, alpha=0.35, label=r"$u(x,T)$ exacta")
+    for j, nx in enumerate(nxs):
+        step = max(1, nx // 64)
+        ax.plot(tests[nx]["x"][::step], preds[nx][i, 0, ::step], ls="none", marker=MARKERS[j], ms=3.2,
+                color=SERIES[j], label=f"FNO, $N_x={nx}$")
+    ax.set_xlabel("$x$")
+    ax.set_ylabel("$u$")
+    ax.set_title("(a) misma red, tres mallas", fontsize=9)
+    ax.legend(fontsize=7, ncol=2, loc="best")
+
+    ax = axes[1]
+    means = [float(np.mean(rel_l2[n])) for n in nxs]
+    stds = [float(np.std(rel_l2[n])) for n in nxs]
+    ax.errorbar(range(len(nxs)), means, yerr=stds, color=SERIES[0], marker=MARKERS[0], capsize=3)
+    ax.set_xticks(range(len(nxs)), [f"{n}\n{'(entren.)' if n == nx_train else '(nueva)'}" for n in nxs])
+    ax.set_xlabel("$N_x$ de evaluación")
+    ax.set_ylabel(r"error $L^2$ relativo")
+    ax.set_ylim(0, 2 * max(m + s for m, s in zip(means, stds)))
+    ax.set_title(f"(b) error en test ({len(rel_l2[nx_train])} muestras)", fontsize=9)
+    fig.tight_layout()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, metadata=PDF_METADATA)
+    if close:
+        plt.close(fig)
+    return fig
+
+
+def make_toy_figure(metrics: dict, run_dir: Path, tests: dict[int, dict], fig_dir: Path) -> Path:
+    """Dibuja ``fig_dir/fno_toy_superres.pdf`` desde lo que guardó ``run_toy_diffusion`` en ``run_dir``."""
+    apply_style()
+    preds, rel = {}, {}
+    for nx in tests:
+        with np.load(run_dir / f"nx{nx}" / "predictions.npz") as z:
+            preds[nx] = z["U_pred"]
+        # float32 como el que devuelve evaluate_model: la media y la desviación salen bit a bit iguales
+        rel[nx] = np.asarray(metrics["nx"][f"nx{nx}"]["rel_l2"], dtype=np.float32)
+    path = fig_dir / "fno_toy_superres.pdf"
+    plot_toy_superres(tests, preds, rel, path)
     return path

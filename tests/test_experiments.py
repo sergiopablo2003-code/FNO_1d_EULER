@@ -659,3 +659,63 @@ def test_run_e7_costs_and_breakeven(tmp_path: Path, tiny_run: tuple[dict, Path],
         assert v["n_star"]["single_real"] > v["n_star"]["single_literal"]
     assert torch.is_grad_enabled()                                # no deja desactivados los gradientes
     assert json.loads((tmp_path / "metrics.json").read_text(encoding="utf-8")) == out
+
+
+# --- Apéndice A: FNO de juguete (ecuación del calor) ------------------------------------
+
+TOY_TINY = FNO1dConfig(1, 1, n_modes=8, hidden_channels=8, n_layers=2)
+TOY_TINY_TRAIN = TrainConfig(epochs=2, batch_size=8, lr=1e-3, seed=0)
+
+
+def test_toy_datasets_are_exact_heat_solutions_aligned_across_grids() -> None:
+    """Cada modo k se amortigua exactamente por exp(-nu (2 pi k)^2 T); la media se conserva; las mallas coinciden."""
+    train, tests = ex.toy_diffusion_datasets(n_train=12, n_test=4)
+    a, b = np.fft.rfft(train["U0"][:, 0]), np.fft.rfft(train["UT"][:, 0])
+    k = np.arange(1, 17)
+    np.testing.assert_allclose(b[:, k] / a[:, k], np.broadcast_to(np.exp(-ex.TOY_NU * (2 * np.pi * k) ** 2 * ex.TOY_T),
+                                                                 (12, 16)), rtol=0, atol=1e-12)
+    np.testing.assert_allclose(train["UT"].mean(-1), train["U0"].mean(-1), atol=1e-13)
+    assert list(tests) == list(ex.TOY_NX_TESTS)
+    for nx in ex.TOY_NX_TESTS[1:]:
+        step = nx // ex.TOY_NX_TRAIN
+        np.testing.assert_allclose(tests[nx]["UT"][..., ::step], tests[ex.TOY_NX_TRAIN]["UT"], atol=1e-13)
+
+
+@pytest.fixture(scope="module")
+def toy_run(tmp_path_factory: pytest.TempPathFactory) -> tuple[dict, Path, dict]:
+    train, tests = ex.toy_diffusion_datasets(n_train=16, n_test=5)
+    out = tmp_path_factory.mktemp("toy")
+    return ex.run_toy_diffusion(out, train, tests, TOY_TINY, TOY_TINY_TRAIN), out, tests
+
+
+def test_run_toy_diffusion_saves_consistent_metrics_and_predictions(toy_run: tuple[dict, Path, dict]) -> None:
+    res, out, tests = toy_run
+    assert json.loads((out / "metrics.json").read_text(encoding="utf-8")) == res
+    for nx, d in tests.items():
+        v = res["nx"][f"nx{nx}"]
+        rel = np.asarray(v["rel_l2"], dtype=np.float32)
+        assert rel.shape == (5,)
+        assert v["rel_l2_mean"] == pytest.approx(float(rel.mean()), rel=1e-6)
+        assert v["rel_l2_std"] == pytest.approx(float(rel.std()), rel=1e-5)
+        with np.load(out / f"nx{nx}" / "predictions.npz") as z:
+            assert z["U_pred"].shape == d["U0"].shape and z["inference_times"].shape == (5,)
+            # Error recalculado a mano con las predicciones guardadas
+            num = np.linalg.norm((z["U_pred"] - d["UT"]).reshape(5, -1), axis=1)
+            np.testing.assert_allclose(num / np.linalg.norm(d["UT"].reshape(5, -1), axis=1), rel, rtol=1e-4)
+    fine = max(res["nx"]["nx256"]["rel_l2_mean"], res["nx"]["nx512"]["rel_l2_mean"])
+    assert res["superres_ratio"] == pytest.approx(fine / res["nx"]["nx128"]["rel_l2_mean"], rel=1e-12)
+    assert res["nx_train"] == 128 and len(res["loss"]) == TOY_TINY_TRAIN.epochs
+
+
+def test_run_toy_diffusion_checkpoint_and_seed_reproducibility(tmp_path: Path, toy_run: tuple[dict, Path, dict]) -> None:
+    res, out, tests = toy_run
+    model = NormalizedFNO1d(TOY_TINY)
+    model.load_state_dict(torch.load(out / "model.pt", weights_only=True))
+    model.eval()
+    with torch.no_grad(), np.load(out / "nx256" / "predictions.npz") as z:
+        for i in range(5):     # muestra a muestra, como evaluate_model (FFT por lotes redondea distinto)
+            got = model(torch.as_tensor(tests[256]["U0"][i : i + 1], dtype=torch.float32)).numpy()
+            np.testing.assert_array_equal(got, z["U_pred"][i : i + 1])
+    train, tests2 = ex.toy_diffusion_datasets(n_train=16, n_test=5)
+    again = ex.run_toy_diffusion(tmp_path, train, tests2, TOY_TINY, TOY_TINY_TRAIN)
+    assert again["loss"] == res["loss"] and again["nx"] == res["nx"]
