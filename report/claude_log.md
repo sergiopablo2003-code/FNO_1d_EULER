@@ -574,3 +574,23 @@ verificaciones y errores detectados.
   - **Validación de `final_shock_mach` frente a un valor exacto:** Sod periódico a `t = 0.1` con `Nx = 512` da `M = 1.6575` en los dos choques especulares, frente al exacto `M = 1.6556` (`p*/p_R = 3.031`, Toro). La diferencia es del 0.1 %.
   - **Aviso sobre el criterio de choques fuertes:** en la muestra de prueba sólo 2 de 34 choques iniciales de la familia A tienen `M > 2.5` (6 %), muy cerca del umbral del 5 %. Se comprobará con el dataset completo en la 3.5. Si no se cumple, se informará al usuario; el criterio no se ajusta a posteriori.
   - `pytest`: 183 passed.
+
+### [2026-12-09] - Fase 3.4b: tests de la auditoría y del dataset; doble conteo de choques
+- **Prompt / Objetivo:** Escribir `tests/test_audit.py` (con datos sintéticos) y `tests/test_dataset.py` (sobre `data/*.npz`, omitido si no existen), y corregir el doble conteo de choques que detectaron los tests (arreglo aprobado por el usuario).
+- **Cambios producidos:**
+  - `tests/test_audit.py` (nuevo, 12 tests):
+    - Rankine-Hugoniot invertido en un barrido de Mach entre 1 y 5;
+    - Mach de Sod a partir del `p*` de Toro (1.6556);
+    - integridad con defectos introducidos a mano (2 `NaN`, `rho` negativa, energía nula) y deriva conocida con `∫rho u = 0`;
+    - `initial_jump_mach`: Sod especular (2 choques), flujos que chocan (2 choques simétricos) y una configuración asimétrica de 3 tramos (4 choques iguales, que comprueba la orientación de los saltos);
+    - `final_shock_mach`: dos escalones compresivos nítidos (exactamente 2 choques con `M(3)`); estado uniforme y expansiones sin choques;
+    - `split_consistency` con inconsistencias introducidas a mano.
+  - `tests/test_dataset.py` (nuevo, 12 tests, omitidos hasta la 3.5) con los criterios fijados en la 3.4a.
+  - `src/data/audit.py`: `final_shock_mach` desempata los picos con `argmax` (primera posición del máximo en la ventana).
+- **Verificación / Errores detectados:**
+  - **Error 15 (doble conteo de choques):** el test de escalones nítidos encontró 4 choques donde hay 2. En un escalón de una sola celda, las dos celdas vecinas tienen exactamente el mismo sensor, y el criterio `sensor == max(ventana)` las marcaba a ambas como pico. En la salida del solver (choques de unas 2 celdas) los empates exactos son raros, por eso Sod daba la cuenta correcta. En salidas del FNO o en mallas finas habría inflado la cuenta. Se corrigió desempatando con `argmax`. Sod sigue dando `M = 1.6575` en sus 2 choques.
+  - Un error propio en el test de integridad: el `NaN` se metió en el canal de energía, no en la densidad, y la cuenta esperada de `rho` no positiva estaba mal. Se corrigió la expectativa.
+  - Test de mutación con 6 fallos:
+    - sin desempate, Rankine-Hugoniot erróneo, rarefacciones contadas como choques, normalización por `|∫q|` y disyunción de semillas invertida: todos detectados;
+    - **la orientación invertida de los saltos sobrevivió** con las configuraciones simétricas (Sod especular y flujos que chocan). Se añadió la configuración asimétrica de 3 tramos y ahora se detecta.
+  - `pytest`: 195 passed y 12 omitidos (`test_dataset.py`, sin datos todavía).

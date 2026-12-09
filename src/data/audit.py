@@ -109,8 +109,9 @@ def final_shock_mach(UT: FloatArray, gas: GasParams) -> FloatArray:
     """Estimación numérica del Mach de los choques presentes en ``UT`` ``(3, Nx)``.
 
     Una celda es candidata si el flujo se comprime (``u_{j-1} > u_{j+1}``), su
-    sensor ``|p_{j+1} - p_{j-1}| / min`` es ``>= SHOCK_JUMP_MIN`` y es el máximo
-    del sensor en su ventana de ``±WINDOW`` celdas. La razón de presiones es
+    sensor ``|p_{j+1} - p_{j-1}| / min`` es ``>= SHOCK_JUMP_MIN`` y es la primera
+    posición del máximo del sensor en su ventana de ``±WINDOW`` celdas (así un
+    empate entre celdas vecinas cuenta un solo choque). La razón de presiones es
     ``max p / min p`` en esa ventana.
     """
     W = conservative_to_primitive(UT, gas)
@@ -119,7 +120,10 @@ def final_shock_mach(UT: FloatArray, gas: GasParams) -> FloatArray:
     sensor = np.abs(p_r - p_l) / np.minimum(p_r, p_l) * (np.roll(u, 1) > np.roll(u, -1))
     offsets = np.arange(-WINDOW, WINDOW + 1)
     idx = (np.arange(p.size)[:, None] + offsets[None, :]) % p.size     # (Nx, 2W+1)
-    is_peak = (sensor >= SHOCK_JUMP_MIN) & (sensor == sensor[idx].max(axis=1))
+    # Pico = primera posición del máximo en su ventana (argmax). Con ``sensor ==
+    # max`` dos celdas empatadas, como las vecinas de un escalón nítido, contaban
+    # el mismo choque dos veces (Error 15).
+    is_peak = (sensor >= SHOCK_JUMP_MIN) & (sensor[idx].argmax(axis=1) == WINDOW)
     ratios = p[idx[is_peak]].max(axis=1) / p[idx[is_peak]].min(axis=1)
     return mach_from_pressure_ratio(ratios, gas)
 
