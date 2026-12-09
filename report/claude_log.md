@@ -681,3 +681,26 @@ verificaciones y errores detectados.
   - Se comprobó con `git merge-base` que `feat/FNO_prot` está contenido en `origin/main`. La PR sólo lleva los 13 commits de la Fase 3.
   - **Error 17 (corrupción de LaTeX por escapes, reincidente):** la edición del ROADMAP con un script de Python escribió `$\rho` dentro de una cadena no cruda. `\r` se interpretó como retorno de carro y el texto quedó `$` + CR + `ho`. Se detectó por un `SyntaxWarning` de un escape vecino y al revisar los bytes con `od -c`. Un primer intento de reparación no encontró el CR, porque Python traduce los saltos de línea al leer, y lo reescribió como `\n`. Se reparó con el editor y se verificó con `sed` y `git diff`. Es la cuarta vez que pasa algo así (Fases 2.4, 2.5, 3.3c y esta). **Regla adoptada:** el texto con LaTeX se edita sólo con el editor, nunca con scripts de Python.
   - Errores documentados en la bitácora hasta ahora: 17.
+
+### [2026-12-09] - Fase 4.1: métricas físicas de las predicciones (implementación y tests)
+- **Prompt / Objetivo:** Empezar la Fase 4 (rama `feat/euler_fno`). El usuario aprobó el desglose en 8 sub-tareas (4.1 métricas, 4.2 ejecutor y E2, 4.3 E3, 4.4 E4, 4.5 E5, 4.6 E6, 4.7 E7, 4.8 notebook 04). Decisiones:
+  - `ε_cons` se normaliza con `src/data/audit.py::conservation_scale`;
+  - E3 fija `k_c` = 8, 16, 32 (`n_modes` = 16, 32, 64), para resolver mejor los choques; el modelo base usa `n_modes = 32`;
+  - E7 se mide sólo en CPU (no hay GPU con CUDA).
+- **Cambios producidos:**
+  - `src/evaluation/metrics.py` (nuevo), con funciones puras por muestra:
+    - `relative_l2_by_variable`: `(N, 4)` con el error global (misma definición que `trainer.relative_l2`) y el de `rho`, `rho u` y `E`;
+    - `conservation_error`: `|∫q_pred − ∫q_0| / S_q`, con referencia en `U0` (en periódico el total exacto en `T` es el inicial);
+    - `positivity_report`: `rho_min`, `p_min` y `physical` (finito, `rho > 0` y `p > 0` en todas las celdas);
+    - `summarize`: media, mediana, p95 y máximo (o fracción, si es booleana), global y por familia, para `metrics.json`.
+  - `tests/test_metrics.py` (nuevo, 16 tests con datos en memoria):
+    - L2: escalado `(1+ε)` da `|ε|` en todas las columnas; un error en `E` no se filtra a los otros canales; invariancia ante cambio de unidades y traslación periódica conjunta; sin `NaN` con `rho u ≡ 0`;
+    - conservación: el solver MUSCL-Hancock + HLLC da < 1e-14 (Sod en reposo y un caso suave); traslación periódica da 0; una constante `δ` da `δ / S` con `S` calculada a mano en Sod en reposo; independencia de la resolución al refinar una función constante a trozos;
+    - positividad: `rho < 0`, `p < 0` con `rho > 0`, `NaN` e `inf`;
+    - `summarize`: grupos, estadísticos, fracciones y error de forma.
+  - `ROADMAP.md`: las dos decisiones pendientes de la Fase 4 quedan resueltas, y E7 pasa a sólo CPU.
+- **Verificación / Errores detectados:**
+  - Comprobación sobre `test_256.npz`: el solver da `ε_cons` ≤ 3.6e-16 y positividad del 100 %. **Referencia para E2–E7:** la predicción trivial `UT ≈ U0` tiene un L2 relativo medio de 0.50 (0.71 en la familia A).
+  - Coste medido antes de planificar: ~5 s por época con 1000 muestras en CPU, prácticamente igual para `n_modes` de 16 a 64.
+  - Test de mutación con 4 fallos: escala `|∫q(0)|` (3 tests fallan), deriva escalada con `Nx` (1) y L2 por canal normalizado con la norma global (4), detectados. **Sobrevivió** quitar la comprobación de finitud en `positivity_report`: un `NaN` ya da `p_min = NaN` y la comparación falla igual, así que el test no la distinguía. El caso que sí escapa es `E = inf`, que da `p = +inf > 0`. Se añadió al test y ahora se detecta.
+  - `pytest`: 225 passed (209 anteriores + 16 nuevos).
