@@ -601,11 +601,126 @@ $n$ veces mayor, que se cuantifica en E7.
 
 \section{E6: casos fuera de distribución y variables de entrada}
 \label{sec:e6}
-\pendiente{Fase 4}
+
+\paragraph{Objetivo.} \emph{Qué se mide:} (i) si cambia el resultado al dar
+al modelo la entrada en variables primitivas $W(0)=(\rho,u,p)$ en lugar de
+conservativas $U(0)$, y (ii) cuánto se degrada en tres casos clásicos que no
+pertenecen a las familias de entrenamiento. \emph{Por qué:} las primitivas son
+las variables en las que se definen los datos y en las que los choques y
+contactos son más fáciles de reconocer, mientras que las conservativas son las
+que el sistema conserva; no es evidente cuál aprende mejor la red. Y un
+sustituto se usará, tarde o temprano, con datos que no vio al entrenar: hay
+que saber si falla de forma gradual o abrupta, y si sigue siendo físico.
+
+\paragraph{Montaje.} Se entrena un modelo idéntico al base que recibe $W(0)$
+y sigue prediciendo $U(T)$, de modo que sólo cambia la representación de
+entrada. Los casos fuera de distribución (apéndice~\ref{app:datos}) están
+ordenados por lejanía: Sod, con estados dentro de los rangos de
+entrenamiento; Lax, que extrapola en amplitud ($p=3{,}5$ frente a un máximo
+de 2), y Shu--Osher, fuera tanto en estados como en estructura (un choque que
+atraviesa una onda de entropía). En ellos se evalúan los dos modelos directos
+y el autorregresivo con $n=5$, el mejor de E5, frente a la persistencia.
+
+\begin{table}[htb]
+  \centering
+  \small
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    Caso & Persistencia & Directo, entrada $U$ & Directo, entrada $W$ & Autorregresivo $n=5$ \\
+    \midrule
+    Prueba (media) & \num{0.501} & \num{0.1105} & \num{0.1116} & \num{0.0709} \\
+    Sod            & \num{0.702} & \num{0.065}  & \num{0.051}  & \num{0.048} \\
+    Lax            & \num{1.060} & \num{0.240}  & \num{0.248}  & \num{0.262} \\
+    Shu--Osher     & \num{1.617} & \num{0.700}$^\dagger$ & \num{0.717} & \num{0.600} \\
+    \bottomrule
+  \end{tabular}
+  \caption{E6: error $L^2$ relativo en el conjunto de prueba y en los casos
+    fuera de distribución. $^\dagger$Predicción no física ($\rho<0$ y $p<0$).}
+  \label{tab:e6}
+\end{table}
+
+\paragraph{Resultados.} La representación de entrada no importa: con $W(0)$
+el error medio es 0,1116 frente a 0,1105, con las mismas cifras por familia y
+la misma fracción física (94,5\,\%). Fuera de distribución
+(tabla~\ref{tab:e6}) el comportamiento sigue la distancia al entrenamiento.
+Sod sale incluso mejor que la media de la prueba: aunque el caso no está en
+el conjunto, sus estados y estructuras sí. En Lax el error se duplica en los
+tres modelos. Shu--Osher falla en todos, de tres formas distintas: el directo
+conservativo predice $\rho_{\min}=-1{,}26$ y oscila con fuerza (cociente TV de
+$p$ igual a 4,9); el primitivo sigue siendo físico pero suaviza la solución
+(TV de 0,81), y el autorregresivo da el menor error pero pierde la
+conservación ($\varepsilon_{\mathrm{cons}}(\rho)=0{,}46$). En general,
+$\varepsilon_{\mathrm{cons}}$ pasa de $\sim10^{-2}$ en la prueba a 0,1--0,5
+fuera de ella.
+
+\paragraph{Conclusión.} El modelo generaliza a configuraciones nuevas si sus
+estados y ondas están representados en el entrenamiento, pero no extrapola:
+fuera de los rangos pierde precisión, conservación y, a veces, positividad, y
+nada en su salida avisa de ello. Elegir $U$ o $W$ como entrada no cambia nada.
 
 \section{E7: coste y punto de equilibrio}
 \label{sec:e7}
-\pendiente{Fase 4}
+
+\paragraph{Objetivo.} \emph{Qué se mide:} el coste por simulación del solver y
+del FNO, y el número de simulaciones $N^*$ a partir del cual el FNO resulta
+más barato contando lo que cuesta construirlo. \emph{Por qué:} es la pregunta
+práctica de todo el proyecto. El FNO sólo ahorra tiempo de inferencia;
+generar los datos y entrenar se pagan una vez, por adelantado:
+\begin{equation}
+  N^*=\frac{C_{\mathrm{datos}}+C_{\mathrm{entren}}}{C_{\mathrm{solver}}-C_{\mathrm{FNO}}}.
+  \label{eq:nstar}
+\end{equation}
+
+\paragraph{Montaje.} Todo se mide en la misma sesión, en CPU (el equipo no
+tiene GPU) y con la máquina en reposo: mediana de 5 repeticiones tras un
+calentamiento, sobre 20 condiciones iniciales de prueba. PyTorch usa 2 hilos y
+el solver, en NumPy, uno. El FNO se mide muestra a muestra, igual que el
+solver, que también simula una condición inicial cada vez. $C_{\mathrm{datos}}$
+es el coste real: las 1000 simulaciones (80\,s) más las 872 ejecuciones del
+detector de choques con que se seleccionó la familia B (180\,s), 261\,s en
+total. $C_{\mathrm{entren}}$ es el tiempo de entrenamiento de cada modelo. Los
+modelos en 512 y 1024 celdas son el de 256 evaluado sin reentrenar (E4).
+
+\begin{table}[htb]
+  \centering
+  \small
+  \begin{tabular}{@{}lrrrrrr@{}}
+    \toprule
+    Modelo & $N_x$ & $C_{\mathrm{solver}}$ (ms) & $C_{\mathrm{FNO}}$ (ms) &
+      Aceleración & $C_{\mathrm{entren}}$ (s) & $N^*$ \\
+    \midrule
+    Directo, $k_c=8$  & 256  & \num{80.3}  & \num{6.7}  & $\times$12,1 & \num{881}  & \num{15495} \\
+    Directo, $k_c=16$ & 256  & \num{80.3}  & \num{7.5}  & $\times$10,7 & \num{1184} & \num{19847} \\
+    Directo, $k_c=16$ & 512  & \num{190.1} & \num{9.7}  & $\times$19,5 & \num{1184} & \num{8010} \\
+    Directo, $k_c=16$ & 1024 & \num{463.7} & \num{12.4} & $\times$37,3 & \num{1184} & \num{3202} \\
+    Directo, $k_c=32$ & 256  & \num{80.3}  & \num{9.2}  & $\times$8,8  & \num{1380} & \num{23051} \\
+    Autorregresivo, $n=2$  & 256 & \num{80.3} & \num{15.9} & $\times$5,1 & \num{975} & \num{19177} \\
+    Autorregresivo, $n=5$  & 256 & \num{80.3} & \num{37.9} & $\times$2,1 & \num{922} & \num{27881} \\
+    Autorregresivo, $n=10$ & 256 & \num{80.3} & \num{74.6} & $\times$1,1 & \num{911} & \num{203407} \\
+    \bottomrule
+  \end{tabular}
+  \caption{E7: costes en CPU y punto de equilibrio \eqref{eq:nstar}, con el
+    coste real de los datos (261\,s) e inferencia muestra a muestra.}
+  \label{tab:e7}
+\end{table}
+
+\paragraph{Resultados.} En 256 celdas el FNO es unas 11 veces más rápido que el
+solver, pero sólo ahorra $\sim$73\,ms por simulación, frente a $\sim$20\,min de
+entrenamiento: $N^*\approx2\cdot10^4$ (tabla~\ref{tab:e7}). El entrenamiento
+domina: con el coste literal de los datos, $N_{\mathrm{train}}\,C_{\mathrm{solver}}=80$\,s,
+$N^*$ sólo baja a \num{17369}. El balance mejora mucho al usar el modelo en
+mallas finas: de 256 a 1024 celdas el solver se encarece $\times$5,8 y el FNO
+sólo $\times$1,7, y $N^*$ cae a \num{3202}, a cambio del error algo mayor de E4.
+Los modelos autorregresivos, los más precisos (E5), son los más caros: con
+$n=10$ casi no ahorran nada. Procesando las 200 condiciones iniciales en un
+solo lote, el FNO es unas 50 veces más rápido que el solver, pero $N^*$ apenas
+cambia ($\num{18358}$ con $k_c=16$), porque sigue dominando el entrenamiento.
+
+\paragraph{Conclusión.} En este montaje, Euler 1D con un solver de 80\,ms en
+CPU, el FNO sólo compensa a partir de decenas de miles de simulaciones. $N^*$
+baja cuanto más caro es el solver frente al FNO, como muestra el paso a mallas
+finas. Es de esperar que lo mismo ocurra en 2D y 3D o con un entrenamiento en
+GPU, pero aquí no se ha medido.
 
 \section{Conclusiones}
 \label{sec:conclusiones}
