@@ -537,3 +537,20 @@ verificaciones y errores detectados.
     - en Shu-Osher se añadió que `u = 2.63` también se sale del rango de entrenamiento (`|u| <= 1`).
   - La cifra "se descarta cerca de la mitad" procede de la exploración de la 3.2a (44 %). La tasa definitiva se medirá al generar los datos en la 3.5.
   - Compila sin `Overfull`, `Underfull` ni referencias sin resolver (sólo quedan los 2 avisos `h → ht` de E1, que ya existían). El PDF es reproducible (MD5 idéntico).
+
+### [2026-12-09] - Fase 3.3b: tests de los casos OOD; apéndice B excluido del límite de páginas
+- **Prompt / Objetivo:** Escribir los tests de `src/data/ood.py`. Además, por decisión del usuario, el Apéndice B tampoco cuenta para el límite de 10 páginas y hay que reflejarlo en `CLAUDE.md`.
+- **Cambios producidos:**
+  - `tests/test_ood.py` (nuevo, 16 tests):
+    - medias de Shu-Osher frente a `scipy.integrate.quad` (incluida la celda cortada) y totales frente a la integral analítica, con `nx` de 256 y 1000;
+    - mesetas de Sod y Lax y celda cortada con `nx = 250`;
+    - **validación cruzada de la incrustación:** a `t = 0.1`, antes de la interacción, Sod en `[0.5, 1)` coincide con el problema de Riemann exacto en `x0 = 0.75` (L1 < 5e-3 por variable, con `Nx = 512`);
+    - simetría especular de Sod a 1e-10;
+    - conservación a 1e-13 y positividad en los tres casos;
+    - alineación 1024 → 256, formato del conjunto y error con un caso desconocido.
+  - `CLAUDE.md` §5: el límite de 10 páginas excluye los apéndices A y B, y se añade la descripción del Apéndice B.
+- **Verificación / Errores detectados:**
+  - `pytest`: 183 passed (167 anteriores + 16 nuevos).
+  - **Tolerancia demasiado estricta en un test:** la meseta de Sod falló en 1 de 384 elementos, con un error relativo de 1.1e-14 frente a una tolerancia de 1e-14. No es un fallo del código. La media `nx·(F(x_{j+1}) - F(x_j))` amplifica el redondeo en un factor ~`nx` (unos 1e-13). Se cambió la tolerancia a 1e-12 y se dejó la justificación en un comentario.
+  - **Error 14 (tests que copiaban la implementación):** en el test de mutación, la mutación "Lax con `u = 0`" sobrevivió. Los tests importaban `RIEMANN_OOD` y `SHU_OSHER_POST` del propio módulo, así que comparaban la implementación consigo misma. Se reescribieron con los valores de la literatura (Toro 2009; Shu y Osher 1989) escritos de forma independiente en el test. Ahora detectan la velocidad de Lax y una `p` de Shu-Osher errónea.
+  - Las otras 5 mutaciones se detectaron todas: estados intercambiados, franja asimétrica, fase de Shu-Osher, momento postchoque perdido y posición del choque.

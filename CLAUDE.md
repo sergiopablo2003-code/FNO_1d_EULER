@@ -59,6 +59,7 @@ Al finalizar cada tarea aprobada (antes de hacer commit), añade una entrada al 
 ---
 
 ## 5. Redacción del informe (`informe.tex`)
-- **Formato:** El informe debe de estar escrito en español, tener una portada y un indice navegable. No puede superar las 10 páginas de extesión, el índice y la portada no cuentan.
+- **Formato:** El informe debe de estar escrito en español, tener una portada y un indice navegable. No puede superar las 10 páginas de extesión; el índice, la portada y los apéndices A y B no cuentan.
 - **Contenido:** Cada parte de la E1 a E7 debe de contar con una sección propia. En cada sección se debe de hacer una introducción explicando en que consiste el estudio que se ha hecho y con que finalidad.
 - **Apéndice de teoría:** Quiero añadir un apéndice que explique todo lo necesario para entender la estructura interna del operador de Fourier y como está aprendiendo el mapeo entre espacios de funciones. Esta parte no computa para las 10 páginas del informe.
+- **Apéndice B (datos):** Explica las familias de condiciones iniciales del conjunto de entrenamiento/test y los casos fuera de distribución (Sod, Lax, Shu-Osher), y por qué se eligieron. Tampoco computa para las 10 páginas del informe.
