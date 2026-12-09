@@ -35,12 +35,30 @@ def mach_from_pressure_ratio(ratio: FloatArray | float, gas: GasParams) -> Float
     return np.sqrt(1.0 + (g + 1.0) / (2.0 * g) * (np.asarray(ratio, dtype=float) - 1.0))
 
 
+def conservation_scale(U0: FloatArray, gas: GasParams) -> FloatArray:
+    """Escala ``S_q`` ``(..., 3)`` para normalizar la deriva de los totales conservados.
+
+    * ``rho`` y ``E``: ``S = ∫|q(x,0)| dx``, que es ``> 0`` en cualquier estado físico.
+    * ``rho u``: ``S = ∫rho_0 (|u_0| + c_0) dx``, el momento característico del gas
+      moviéndose a su velocidad más la del sonido. Tiene las unidades del momento,
+      no se anula nunca (``c_0 > 0``) y es ``>= ∫|rho u|``.
+
+    No se usa ``|∫q(0)|`` (la definición literal de ``ε_cons`` del enunciado) ni
+    ``∫|rho u|``, porque ambos pueden ser 0 en datos periódicos, por ejemplo en
+    Sod con ``u = 0`` (Errores 4–5 y 16 de la bitácora). Integrales en ``[0, 1)``
+    con malla uniforme: ``∫ = media``.
+    """
+    W = conservative_to_primitive(U0, gas)
+    scale = np.abs(U0).mean(-1)
+    scale[..., 1] = (W[..., 0, :] * (np.abs(W[..., 1, :]) + sound_speed(W, gas))).mean(-1)
+    return scale
+
+
 def integrity_report(data: dict, gas: GasParams) -> dict[str, float | int]:
     """``NaN``, positividad y deriva de conservación de un conjunto.
 
-    La deriva de cada variable ``q`` es ``|∫q(T) - ∫q(0)| / ∫|q(0)|``. Se
-    normaliza con la norma L1, no con ``|∫q(0)|``, porque ``∫rho u`` puede ser
-    ≈ 0 en datos periódicos (Errores 4–5 de la bitácora).
+    La deriva de cada variable ``q`` es ``|∫q(T) - ∫q(0)| / S_q``, con la escala
+    de :func:`conservation_scale`.
 
     Returns:
         ``n_nonfinite``, ``frac_nonpositive_rho`` y ``frac_nonpositive_p``
@@ -56,8 +74,7 @@ def integrity_report(data: dict, gas: GasParams) -> dict[str, float | int]:
         n_bad_rho += int(np.count_nonzero(~(W[..., 0, :] > 0)))
         n_bad_p += int(np.count_nonzero(~(W[..., 2, :] > 0)))
     I0, IT = data["U0"].mean(-1), data["UT"].mean(-1)          # (N, 3); dx = 1/Nx
-    scale = np.maximum(np.abs(data["U0"]).mean(-1), np.finfo(float).tiny)
-    drift = np.abs(IT - I0) / scale
+    drift = np.abs(IT - I0) / conservation_scale(data["U0"], gas)
     return {"n_nonfinite": n_nonfinite, "frac_nonpositive_rho": n_bad_rho / n_cells,
             "frac_nonpositive_p": n_bad_p / n_cells, "max_conservation_drift": float(drift.max())}
 

@@ -635,6 +635,27 @@ $\rho,p\ge0{,}5$ veces el fondo. \emph{Por qué:}
     candidatas.
 \end{itemize}
 
+La figura~\ref{fig:dataset} muestra un ejemplo de cada familia y la
+distribución de intensidades de choque del conjunto de entrenamiento. La
+familia A cubre choques débiles y fuertes (el 12\,\% de sus choques iniciales
+tiene $M>2{,}5$, y el máximo es $M\approx6$). La familia B aporta choques
+débiles ($M\lesssim1{,}6$) que se forman durante la evolución. La auditoría
+completa está en el cuaderno \nolinkurl{notebooks/03_dataset_euler_diagnostico.ipynb}
+y sus criterios, en \nolinkurl{tests/test_dataset.py}: cero NaN, $\rho,p>0$ en
+todas las celdas, conservación a $10^{-15}$ y semillas de entrenamiento y test
+disjuntas.
+
+\begin{figure}[htb]
+  \centering
+  \includegraphics[width=\textwidth]{dataset_overview.pdf}
+  \caption{Conjunto de entrenamiento. (a)~y~(b)~Presión de una muestra de cada
+    familia en $t=0$ (discontinua) y en $t=T$. (c)~Número de Mach de los
+    choques: exacto en $t=0$ para la familia A, y estimado en $t=T$ para ambas
+    familias. Las líneas verticales marcan los choques de Lax ($M=1{,}96$) y
+    de Shu--Osher ($M=3$).}
+  \label{fig:dataset}
+\end{figure}
+
 \subsection{Casos fuera de distribución}
 
 Son tres problemas de referencia de la literatura, que plantean dificultades

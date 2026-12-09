@@ -75,6 +75,32 @@ def test_conservation_drift_is_measured_and_safe_with_zero_momentum() -> None:
     assert rep["max_conservation_drift"] == pytest.approx(0.01, rel=1e-12)
 
 
+def test_momentum_drift_with_zero_initial_momentum_uses_physical_scale() -> None:
+    """Con rho u = 0 en t = 0 (como Sod), una deriva de momento no nula debe dar un valor finito.
+
+    Estado rho = p = 1 y u = 0, con c = sqrt(gamma). Si ∫rho u cambia en
+    delta = 1e-6 / 32, la escala de momento es ∫rho (|u| + c) = sqrt(gamma), así que
+    la deriva es delta / sqrt(gamma). Con la normalización anterior (∫|rho u| = 0)
+    salía ~1e+291 (Error 16).
+    """
+    nx = 32
+    U = _U(np.ones(nx), np.zeros(nx), np.ones(nx))[None]
+    UT = U.copy()
+    UT[0, 1, 4] += 1e-6
+    rep = audit.integrity_report({"U0": U, "UT": UT, "family": np.array(["riemann"])}, GAS)
+    assert rep["max_conservation_drift"] == pytest.approx(1e-6 / nx / np.sqrt(G), rel=1e-10)
+
+
+def test_conservation_scale_is_positive_and_bounds_momentum() -> None:
+    rng = np.random.default_rng(3)
+    nx = 64
+    U0 = _U(rng.uniform(0.1, 2, nx), rng.uniform(-1, 1, nx), rng.uniform(0.05, 2, nx))
+    S = audit.conservation_scale(U0, GAS)
+    assert S.shape == (3,) and np.all(S > 0)
+    assert S[1] >= np.abs(U0[1]).mean()                       # >= ∫|rho u|
+    np.testing.assert_allclose(S[[0, 2]], np.abs(U0[[0, 2]]).mean(-1), rtol=1e-15)
+
+
 # --- Mach de los choques iniciales (familia A) -------------------------------
 
 def _patch_params(monkeypatch: pytest.MonkeyPatch, positions: list, states: list) -> None:

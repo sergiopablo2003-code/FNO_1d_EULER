@@ -635,3 +635,36 @@ verificaciones y errores detectados.
   - Integridad: sin valores no finitos, positividad del 100 % y deriva de conservación de 1.1e-15. Tiempo medio del solver: 0.080 s en 256 celdas.
   - La familia B no cambia (mismas semillas y rechazo: 372 de 872), porque sus rangos no dependen de `P_RANGE`.
   - El informe compila sin `Overfull`, `Underfull` ni referencias rotas; el PDF es reproducible.
+
+### [2026-12-09] - Fase 3.6: notebook 03 (auditoría del dataset), figura del apéndice B y escala de conservación
+- **Prompt / Objetivo:** Crear el notebook 03, explicado paso a paso, con la auditoría del dataset; guardar `dataset_overview.pdf` e incluirla en el Apéndice B. Además, corregir la normalización de la deriva de conservación que el notebook reveló rota, con la opción 1 aprobada (escala física para el momento).
+- **Cambios producidos:**
+  - `notebooks/03_dataset_euler_diagnostico.ipynb` (nuevo, 29 celdas, ejecutado). Secciones:
+    - contenido y formato del dataset; ejemplos de las dos familias;
+    - integridad, rangos (con los casos OOD superpuestos) e intensidad de los choques (Rankine-Hugoniot explicado);
+    - validación del detector de la familia B, con un ejemplo aceptado y otro rechazado;
+    - multirresolución (E4), espectro frente a `k^-2` con los `k_c` de E3, y trayectorias (E5);
+    - casos OOD y conclusiones.
+
+    Se genera con un script de `nbformat` fuera del repositorio.
+  - `results/figures/dataset_overview.pdf`: (a) y (b) ejemplos de presión de cada familia; (c) histograma de Mach con Lax y Shu-Osher marcados.
+  - `report/informe.tex`, Apéndice B: un párrafo de resumen de la auditoría y la figura `fig:dataset`.
+  - `src/data/audit.py`: nueva función `conservation_scale`, con `S = ∫|q(0)|` para `rho` y `E`, y `S = ∫rho0(|u0| + c0)` para `rho u`. `integrity_report` la usa.
+  - `tests/test_audit.py`: 2 tests nuevos (momento inicial nulo con deriva no nula, y propiedades de la escala). `tests/test_dataset.py`: comprueba también la deriva y `rho > 0` en los casos OOD.
+  - `ROADMAP.md`: la decisión pendiente sobre `ε_cons` recoge esta escala como propuesta.
+- **Verificación / Errores detectados:**
+  - **Error 16 (deriva de conservación divergente):** la tabla de integridad del notebook daba una deriva de **1.2e+291** para `ood/sod`. En Sod `rho u ≡ 0` en `t = 0`, así que la escala `∫|q(0)|` quedaba en `tiny ≈ 2e-308`, y un redondeo de ~1e-17 en el numerador explotaba. Los tests no lo vieron por dos motivos: el test sintético de momento nulo usaba `UT = U0` exacto (numerador 0), y `test_dataset.py` no comprobaba la deriva de los casos OOD. Con la escala física, la deriva de Sod es 1.6e-16. Si se quita la escala física, fallan 3 tests.
+  - **Texto del notebook corregido tras leer las figuras:**
+    - la muestra rechazada no reduce el sensor a la mitad, sino de 0.12 a 0.08 (cociente 0.67);
+    - en el espectro, sólo la familia A sigue `k^-2` en casi todo el rango, y la B cae más rápido a partir de `k ~ 100`;
+    - en multirresolución, la diferencia es de ~4 % en la familia A y ~1 % en la B, no "~1 %".
+
+    Además, se separaron las etiquetas de Lax y Shu-Osher de la leyenda en el panel (c).
+  - Resultados de la auditoría:
+    - Mach inicial de la familia A: 12.2 % con `M > 2.5`, 53.3 % con `M < 1.5`;
+    - Mach en `T` de la familia B: máximo 1.61;
+    - detector en test: cociente mínimo 0.800 y mediana 0.975;
+    - `UT(1024)` promediado frente a `UT(256)`: L2 relativo de 3.7e-2 (mediana, familia A) y 9.6e-3 (familia B);
+    - última instantánea de la trayectoria frente a `UT`: hasta 2e-3.
+  - `pytest`: 209 passed.
+  - Informe: un `Overfull` de 6.7 pt por una ruta larga en `\texttt` se corrigió con `\nolinkurl`. Ahora compila sin avisos y el PDF es reproducible (13 páginas: cuerpo 1–6, apéndice A 7–8, apéndice B 9–11).

@@ -83,3 +83,5 @@ def test_ood_cases_present(name: str) -> None:
     assert str(d["family"][0]) == name
     rep = integrity_report(d, GAS)
     assert rep["n_nonfinite"] == 0 and rep["frac_nonpositive_p"] == 0.0
+    assert rep["frac_nonpositive_rho"] == 0.0
+    assert rep["max_conservation_drift"] <= 1e-12   # Sod tiene rho u = 0 en t = 0 (Error 16)
