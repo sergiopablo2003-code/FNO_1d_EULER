@@ -99,11 +99,11 @@ matriz de experimentos.
     \midrule
     E1 Verificación del solver & Problemas de Toro vs.\ solver exacto & ¿Son fiables los datos de referencia? \\
     E2 Tamaño del conjunto & 100, 300 y 1000 ejecuciones & ¿Cuántos datos hacen falta? \\
-    E3 Modos de Fourier & 8, 16 y 32 modos & Resolución de choques frente a oscilaciones \\
+    E3 Modos de Fourier & $k_c=8$, 16 y 32 & Resolución de choques frente a oscilaciones \\
     E4 Superresolución & 256, 512 y 1024 celdas & ¿Es el operador independiente de la malla? \\
     E5 Directo vs.\ autorregresivo & Un paso hasta $T$ vs.\ $n$ pasos & Acumulación de error y estabilidad \\
     E6 Fuera de distribución & Sod, Lax, Shu--Osher; $U$ vs.\ $W$ & Generalización y variables de entrada \\
-    E7 Coste & Tiempos en CPU y GPU & Número de ejecuciones $N^*$ a partir del cual compensa \\
+    E7 Coste & Tiempos en CPU & Número de ejecuciones $N^*$ a partir del cual compensa \\
     \bottomrule
   \end{tabular}
   \caption{Matriz de experimentos de la Tarea 14b.}
@@ -204,10 +204,15 @@ deriva en la predicción del FNO es atribuible a la red. Se cuantifica con
 \begin{equation}
   \varepsilon_{\mathrm{cons}}(q)=
   \frac{\bigl|\int_0^1 q_{\mathrm{FNO}}(x,T)\,\mathrm dx-\int_0^1 q(x,0)\,\mathrm dx\bigr|}
-       {\bigl|\int_0^1 q(x,0)\,\mathrm dx\bigr|},
+       {S_q},
   \qquad q\in\{\rho,\ \rho u,\ E\}.
   \label{eq:econs}
 \end{equation}
+La escala natural $S_q=\bigl|\int_0^1 q(x,0)\,\mathrm dx\bigr|$ se anula para
+$q=\rho u$ con datos periódicos (en Sod, $u\equiv 0$), así que se usa
+$S_q=\int_0^1|q(x,0)|\,\mathrm dx$ para $\rho$ y $E$, y
+$S_{\rho u}=\int_0^1\rho_0(|u_0|+c_0)\,\mathrm dx$, el momento característico
+del gas, que nunca es nulo.
 
 % ================================================================ 3
 \section{Solvers numéricos de referencia}
@@ -375,15 +380,180 @@ esperar al evaluar en mallas más finas (E4).
 
 \section{E2: tamaño del conjunto de entrenamiento}
 \label{sec:e2}
-\pendiente{Fase 4}
+
+\paragraph{Configuración común (E2--E7).} El modelo base es un FNO de
+\texttt{neuraloperator} con 4 capas de Fourier, $d_v=64$ canales, $k_c=16$ y la
+coordenada $x$ como canal extra (\num{329795} parámetros;
+apéndice~\ref{app:fno}). Recibe $U(0)=(\rho,\rho u,E)$ y devuelve $U(T)$, con
+$T=0{,}2$, ambos con una normalización afín por canal ajustada sólo con el
+conjunto de entrenamiento. Se entrena con Adam (ritmo $10^{-3}$ con decaimiento
+coseno, lotes de 32) minimizando el error $L^2$ relativo en el espacio
+normalizado durante \num{6400} pasos del optimizador (200 épocas con 1000
+muestras), en CPU y con semilla fija. Se evalúa en las 200 ejecuciones de
+prueba (100 por familia; apéndice~\ref{app:datos}) con: el error $L^2$
+relativo $\|U_{\mathrm{pred}}-U\|_2/\|U\|_2$ sobre los tres canales en unidades
+físicas; $\varepsilon_{\mathrm{cons}}$ \eqref{eq:econs}; y la fracción de
+predicciones \emph{físicas} ($\rho>0$ y $p>0$ en todas las celdas). La
+referencia trivial es la persistencia, $U_{\mathrm{pred}}=U(0)$, con error
+0,50 (0,71 en la familia A y 0,29 en la B).
+
+\paragraph{Objetivo.} Medir cuántas ejecuciones del solver hacen falta, y si el
+error sigue bajando con más datos o ya se ha estancado.
+
+\paragraph{Montaje.} Se entrena con las primeras $N\in\{100,300,1000\}$
+ejecuciones (50/50 por familia), con el \emph{mismo número de pasos} del
+optimizador (\num{1600}, 640 y 200 épocas), para que E2 mida el efecto de los
+datos y no el de entrenar menos.
+
+\begin{table}[h]
+  \centering
+  \small
+  \begin{tabular}{@{}rccccc@{}}
+    \toprule
+    & \multicolumn{3}{c}{Error $L^2$ relativo medio} & Predicciones & \\
+    \cmidrule(lr){2-4}
+    $N$ & Global & Familia A & Familia B & físicas & $\varepsilon_{\mathrm{cons}}(\rho)$ \\
+    \midrule
+    Persistencia & \num{0.501} & \num{0.712} & \num{0.291} & 100\,\% & 0 \\
+    100  & \num{0.247} & \num{0.361} & \num{0.132} & 87,0\,\% & \num{5.4e-2} \\
+    300  & \num{0.183} & \num{0.295} & \num{0.071} & 91,0\,\% & \num{2.8e-2} \\
+    1000 & \num{0.111} & \num{0.188} & \num{0.033} & 94,5\,\% & \num{1.7e-2} \\
+    \bottomrule
+  \end{tabular}
+  \caption{E2: error en las 200 ejecuciones de prueba según el tamaño del
+    conjunto de entrenamiento ($k_c=16$).}
+  \label{tab:e2}
+\end{table}
+
+\paragraph{Resultados.} El error global baja como $N^{-0{,}35}$
+(tabla~\ref{tab:e2} y figura~\ref{fig:fno}a) y no muestra saturación en
+$N=1000$: más datos seguirían mejorando el modelo. La familia A es unas seis
+veces más difícil que la B, porque sus discontinuidades y choques fuertes son
+lo que peor representa una base de Fourier. Con $N=100$ la pérdida final de
+entrenamiento es 0,012, frente a 0,055 con $N=1000$, pero el error de prueba es
+el doble: con pocos datos la red memoriza. El FNO no conserva por construcción:
+$\varepsilon_{\mathrm{cons}}\sim10^{-2}$, catorce órdenes por encima del
+solver, aunque baja con $N$. Tampoco garantiza la positividad: con $N=1000$,
+11 de las 200 predicciones tienen $p<0$ en alguna celda (2 también $\rho<0$),
+todas de la familia A y en casos cuya presión real mínima está entre 0,01 y
+0,15, es decir, del orden del propio error del modelo.
+
+\paragraph{Conclusión.} Mil ejecuciones bastan para un error medio del
+11\,\% (3\,\% en soluciones suaves), pero el modelo sigue limitado por los
+datos. La conservación y la positividad, que el solver garantiza, hay que
+vigilarlas en el FNO.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{fno_e2_e4.pdf}
+  \caption{(a) E2: error frente al tamaño del conjunto; las líneas punteadas
+    son la persistencia. (b) E3: presión junto al choque de una muestra de la
+    familia A con error mediano. (c) E4: error frente a la malla de
+    evaluación; ``repetido'' copia cada celda de 256 en la malla fina.}
+  \label{fig:fno}
+\end{figure}
 
 \section{E3: número de modos de Fourier}
 \label{sec:e3}
-\pendiente{Fase 4}
+
+\paragraph{Objetivo.} Ver cómo influye el truncamiento espectral $k_c$ en la
+nitidez de los choques y en las oscilaciones de Gibbs que produce una base de
+Fourier junto a una discontinuidad.
+
+\paragraph{Montaje.} Se entrenan modelos con $k_c=8$, 16 y 32 y $N=1000$, con el
+mismo presupuesto que E2 (el de $k_c=16$ es el de E2). Además del error se
+miden dos magnitudes en $\rho$ y $p$: el cociente de variación total periódica
+$\mathrm{TV}(U_{\mathrm{pred}})/\mathrm{TV}(U)$, mayor que 1 si hay
+oscilaciones espurias y menor que 1 si la solución se suaviza; y la
+\emph{sobreoscilación}, cuánto se sale la predicción del intervalo
+$[\min,\max]$ de la solución real a distancia $\le\delta$ de cada choque,
+dividido por el salto. Se toma $\delta=0{,}078$, 1,25 veces la distancia
+$1/(2k_c)$ del primer lóbulo de Gibbs con el menor $k_c$. Con esta ventana, la
+serie de Fourier truncada de un escalón da 0,09 del salto para los tres $k_c$,
+la constante de Wilbraham--Gibbs.
+
+\begin{table}[h]
+  \centering
+  \small
+  \begin{tabular}{@{}rrcccc@{}}
+    \toprule
+    & & & \multicolumn{2}{c}{Sobreoscilación de $p$} & TV de $p$ \\
+    \cmidrule(lr){4-5}
+    $k_c$ & Parámetros & Error $L^2$ & Familia A & Familia B & Familia A \\
+    \midrule
+    8  & \num{198723} & \num{0.1108} & \num{0.174} & \num{0.059} & \num{1.16} \\
+    16 & \num{329795} & \num{0.1105} & \num{0.188} & \num{0.053} & \num{1.19} \\
+    32 & \num{591939} & \num{0.1118} & \num{0.147} & \num{0.044} & \num{1.20} \\
+    \bottomrule
+  \end{tabular}
+  \caption{E3: error medio y medianas de la sobreoscilación (fracción del salto)
+    y del cociente de variación total según $k_c$.}
+  \label{tab:e3}
+\end{table}
+
+\paragraph{Resultados.} El error no depende de $k_c$: las diferencias, de un
+1\,\%, son menores que la variabilidad esperable entre semillas
+(tabla~\ref{tab:e3}). Más modos reducen la pérdida de entrenamiento (de 0,063 a
+0,047) pero no la de prueba, señal de un sobreajuste leve. Las oscilaciones
+tampoco desaparecen al aumentar $k_c$: en la familia A el cociente TV de $p$ es
+1,16--1,20 y la sobreoscilación mediana, 0,15--0,19 del salto. Ambas cosas
+concuerdan con la teoría: truncar más alto estrecha los lóbulos de Gibbs pero no
+reduce su amplitud. Que $k_c=8$ baste se explica por la arquitectura: $k_c$ sólo
+trunca la parte espectral de cada capa, y el término local $W$ y la no
+linealidad generan modos por encima de $k_c$, de modo que la salida no está
+limitada a $k_c$ (apéndice~\ref{app:fno}). La figura~\ref{fig:fno}b muestra
+además que, en una muestra típica de la familia A, el error lo domina la
+\emph{posición} del choque, desplazado unas 3 celdas, más que las oscilaciones.
+
+\paragraph{Conclusión.} Con 256 celdas, $k_c=8$ da el mismo error que $k_c=32$
+con tres veces menos parámetros. El cuello de botella no es la resolución
+espectral, sino colocar bien los choques.
 
 \section{E4: superresolución}
 \label{sec:e4}
-\pendiente{Fase 4}
+
+\paragraph{Objetivo.} Comprobar si el operador aprendido en $N_x=256$ se puede
+evaluar sin reentrenar en mallas más finas, como predice la invarianza de
+discretización del FNO (apéndice~\ref{app:fno}), y si gana precisión al hacerlo.
+
+\paragraph{Montaje.} Los modelos de E3 se evalúan en las mismas 200 condiciones
+iniciales con $N_x=512$ y 1024, frente a la solución del solver en cada malla.
+Como esa solución cambia al refinar (el esquema esparce los choques en menos
+espacio), el error tiene un \emph{suelo}: el de la solución del solver en 256
+con cada celda repetida. La segunda referencia es la predicción del FNO en 256
+repetida del mismo modo. Si evaluar el FNO directamente en la malla fina no la
+mejora, la superresolución no aporta nada frente a interpolar.
+
+\begin{table}[h]
+  \centering
+  \small
+  \begin{tabular}{@{}rccc@{}}
+    \toprule
+    $N_x$ & Suelo (solver 256 repetido) & FNO directo & FNO 256 repetido \\
+    \midrule
+    256  & ---          & \num{0.1105} & ---          \\
+    512  & \num{0.026}  & \num{0.1180} & \num{0.1186} \\
+    1024 & \num{0.038}  & \num{0.1231} & \num{0.1238} \\
+    \bottomrule
+  \end{tabular}
+  \caption{E4: error $L^2$ relativo medio según la malla de evaluación ($k_c=16$).}
+  \label{tab:e4}
+\end{table}
+
+\paragraph{Resultados.} El modelo funciona en las mallas finas sin reentrenar.
+De 256 a 1024 celdas el error crece un 11\,\% (tabla~\ref{tab:e4} y
+figura~\ref{fig:fno}c), un aumento del orden del suelo (0,057 en la familia A y
+0,019 en la B con 1024). La evaluación directa mejora a la predicción repetida
+en los tres modelos, en las dos mallas y en las dos familias, pero sólo en un
+0,5\,\% (un 3\,\% en la familia B). La fracción de predicciones físicas y
+$\varepsilon_{\mathrm{cons}}$ no cambian con la malla, y un $k_c$ mayor no
+mejora la superresolución.
+
+\paragraph{Conclusión.} La invarianza de discretización se cumple en el sentido
+de que el error se mantiene estable. Sin embargo, en la malla fina el FNO se
+comporta como una interpolación suave de lo que aprendió en 256: no afila los
+choques hasta la anchura que tendrían en la malla fina, porque no ha visto
+datos con esa escala.
 
 \section{E5: predicción directa frente a autorregresiva}
 \label{sec:e5}
@@ -480,8 +650,8 @@ núcleo $\kappa$ en el espacio físico: aprende directamente las matrices $R_k$ 
 los modos $|k|\le k_c$ y anula el resto (\emph{truncamiento espectral}); con
 la FFT, cada capa cuesta $\mathcal{O}(d_v N_x\log N_x)$. Para datos reales, $R_{-k}=\overline{R_k}$, así que basta almacenar
 $k=0,\dots,k_c$. En la biblioteca \texttt{neuraloperator}, el parámetro
-\texttt{n\_modes}$\,=M$ corresponde a $k_c=M/2$: los ``8, 16 y 32 modos'' de
-E3 significan $k_c=4,8,16$. Añadir la coordenada $x$ como canal de entrada
+\texttt{n\_modes}$\,=M$ corresponde a $k_c=M/2$; en E3 se fija $k_c=8,16,32$
+(\texttt{n\_modes}$\,=16,32,64$). Añadir la coordenada $x$ como canal de entrada
 rompe la equivarianza por traslación, pero permite a la red representar
 dependencias en la posición.
 
