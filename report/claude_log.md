@@ -977,3 +977,18 @@ verificaciones y errores detectados.
       - `k_c = 32`: 23 051;
       - autorregresivo: 19 177 / 27 881 / 203 407 (por lote: 16 008 / 16 327 / 18 118).
   - Conclusiones: el FNO compensa a partir de decenas de miles de simulaciones en 256 celdas, porque el ahorro por simulación (~73 ms) es pequeño frente a ~20 min de entrenamiento. Usarlo en mallas finas con el modelo de 256 (E4) baja `N*` a ~3200, porque el solver crece con `N_x^2` (por la CFL) y el FNO casi no crece. El autorregresivo con `n = 10` casi no ahorra nada muestra a muestra (×1.1). El lote multiplica por 4–5 el ahorro, pero no cambia mucho `N*` en los directos.
+
+### [2026-12-09] - Fase R3a: recorte de las secciones 2 y 3 del informe
+- **Prompt / Objetivo:** Liberar espacio para E6, E7 y las conclusiones sin tocar las explicaciones de E2–E5. Aprobados los recortes 1 y 2; la figura de Sod de E1 se deja como reserva.
+- **Cambios producidos:** `report/informe.tex` (sólo con el editor, regla del Error 17) y `report/informe.pdf`:
+  - **Sección 2:**
+    - los apartados 2.2 (hiperbolicidad), 2.3 (soluciones débiles) y 2.4 (problema de Riemann) se funden en «Ondas y discontinuidades»;
+    - se mantienen los autovalores, la forma integral (`eq:integral`, que usa 2.3), Rankine–Hugoniot, la condición de entropía en una frase y la definición del problema de Riemann con su doble papel.
+  - **Sección 3:**
+    - el solver exacto queda condensado a 5 líneas;
+    - el apartado 3.3 (pruebas automáticas) se elimina y su contenido pasa a una frase al final de 3.2.
+  - Las tablas de E3 y E4 pasan a `[htb]`: tras el recorte, LaTeX las movía y avisaba.
+- **Verificación / Errores detectados:**
+  - Compila sin avisos, `Overfull` ni referencias rotas; 16 páginas (antes 17).
+  - Índice: E5 en la p. 8; E6, E7, Conclusiones y la bibliografía en la p. 9, que queda medio vacía. El apéndice A empieza en la p. 10, así que hay **~1,5 páginas libres** para E6, E7 y las conclusiones sin pasar de 10.
+  - Se revisó la maquetación de todas las páginas del cuerpo en imagen.
