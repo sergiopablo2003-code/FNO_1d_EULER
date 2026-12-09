@@ -15,9 +15,9 @@ Uso::
 
     pytest && python run_all.py            # figuras a partir de resultados guardados
     python run_all.py --rerun              # recalcula todo
-    python run_all.py --stage data         # sólo una etapa (all, e1, data, e2, e3, e4)
+    python run_all.py --stage data         # sólo una etapa (all, e1, data, e2, e3, e4, e5)
 
-Las etapas de la Fase 4 (``e2``, ``e3``, ...) entrenan FNO en CPU (E2: unos 50 min; E3: unos 40)
+Las etapas de la Fase 4 (``e2``, ``e3``, ...) entrenan FNO en CPU (E2: unos 50 min; E3: unos 40; E5: unos 60)
 sólo si falta su ``metrics.json`` o con ``--rerun``. ``e4`` sólo evalúa los modelos de E3.
 """
 
@@ -41,10 +41,10 @@ from src.data.generate import (  # noqa: E402
     select_seeds,
 )
 from src.data.ood import OOD_NAMES, generate_ood_case  # noqa: E402
-from src.evaluation.figures import make_e1_figures  # noqa: E402
+from src.evaluation.figures import make_e1_figures, make_fno_e2_e4_figure  # noqa: E402
 from src.evaluation.solver_verification import run_e1  # noqa: E402
 from src.state import GasParams  # noqa: E402
-from src.training.experiments import load_split, run_e2, run_e3, run_e4  # noqa: E402
+from src.training.experiments import load_split, run_e2, run_e3, run_e4, run_e5  # noqa: E402
 
 ROOT: Path = Path(__file__).resolve().parent
 RESULTS_DIR: Path = ROOT / "results"
@@ -161,6 +161,43 @@ def stage_e4(rerun: bool) -> None:
         direct = ", ".join(f"{nx} {v['metrics']['all']['l2_total']['mean']:.4f}" for nx, v in r["nx"].items())
         rep = ", ".join(f"{nx} {v['metrics']['all']['l2_total']['mean']:.4f}" for nx, v in r["fno_repeat"].items())
         print(f"  {name} (k_c = {r['k_c']}): directo {direct} | 256 repetido {rep}")
+    _figure_e2_e4(metrics)
+
+
+def _figure_e2_e4(e4: dict) -> None:
+    """Figura conjunta de E2–E4. El detalle de E3 necesita ``data/test_256.npz`` y los
+    ``predictions.npz`` (fuera de Git); si faltan, ese panel queda vacío con un aviso."""
+    e2 = json.loads((RESULTS_DIR / "E2_dataset_size" / "metrics.json").read_text(encoding="utf-8"))
+    test_path = DATA_DIR / f"test_{NX_TRAIN}.npz"
+    pred_paths = {r["k_c"]: RESULTS_DIR / "E4_superresolution" / name / f"nx{NX_TRAIN}" / "predictions.npz"
+                  for name, r in e4["runs"].items()}
+    test = preds = None
+    if test_path.exists() and all(p.exists() for p in pred_paths.values()):
+        test = load_split(test_path)
+        preds = {k_c: load_split(p)["U_pred"] for k_c, p in pred_paths.items()}
+    else:
+        print("  aviso: faltan datos o predicciones; el panel (b) de la figura queda vacío")
+    path = make_fno_e2_e4_figure(e2, e4, test, preds, FIGURES_DIR)
+    print(f"  figura {path.relative_to(ROOT)}")
+
+
+def stage_e5(rerun: bool) -> None:
+    """E5: directo (n1000 de E2) frente a 2, 5 y 10 pasos autorregresivos."""
+    print("[E5] directo frente a autorregresivo")
+    out_dir = RESULTS_DIR / "E5_direct_vs_autoregressive"
+
+    def run() -> dict:
+        e2_dir = RESULTS_DIR / "E2_dataset_size"
+        e2 = json.loads((e2_dir / "metrics.json").read_text(encoding="utf-8"))
+        train = load_split(DATA_DIR / f"train_{NX_TRAIN}.npz")
+        test = load_split(DATA_DIR / f"test_{NX_TRAIN}.npz")
+        return run_e5(out_dir, train, test, GasParams(), direct=(e2["runs"]["n1000"], e2_dir / "n1000"))
+
+    metrics = _load_or_run(out_dir / "metrics.json", rerun, run)
+    for name, r in metrics["runs"].items():
+        a = r["metrics"]["all"]
+        print(f"  {name}: L2 en T {a['l2_total']['mean']:.4f}, física {a['physical']:.3f}, "
+              f"inferencia {1e3 * r['inference_time_mean_s']:.1f} ms")
 
 
 def main() -> None:
@@ -168,7 +205,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--rerun", action="store_true",
                         help="recalcula todas las métricas en lugar de leer metrics.json")
-    parser.add_argument("--stage", choices=("all", "e1", "data", "e2", "e3", "e4"), default="all",
+    parser.add_argument("--stage", choices=("all", "e1", "data", "e2", "e3", "e4", "e5"), default="all",
                         help="etapa a ejecutar (por defecto, todas)")
     args = parser.parse_args()
     if args.stage in ("all", "e1"):
@@ -182,7 +219,9 @@ def main() -> None:
         stage_e3(args.rerun)
     if args.stage in ("all", "e4"):
         stage_e4(args.rerun)
-    # Fase 4: experimentos E5–E7                       -> pendiente
+    if args.stage in ("all", "e5"):
+        stage_e5(args.rerun)
+    # Fase 4: experimentos E6–E7                       -> pendiente
 
 
 if __name__ == "__main__":

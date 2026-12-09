@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import math
+import time
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -39,6 +40,7 @@ BASE_TRAIN = TrainConfig(epochs=200, batch_size=32, lr=1e-3, weight_decay=1e-4, 
 TARGET_STEPS: int = 6400
 E2_SIZES: tuple[int, ...] = (100, 300, 1000)
 E3_MODES: tuple[int, ...] = (16, 32, 64)   # k_c = n_modes / 2 = 8, 16, 32 (decisión de la Fase 4.1)
+E5_STEPS: tuple[int, ...] = (2, 5, 10)      # pasos autorregresivos (decisión de la Fase 4.5)
 
 
 def load_split(path: Path) -> dict[str, np.ndarray]:
@@ -287,5 +289,129 @@ def run_e4(out_dir: Path, runs: dict[str, tuple[dict, Path]], tests: dict[int, d
             entry["fno_repeat"][f"nx{nx}"] = _full_report(upsample_repeat(preds[nx_train], nx // nx_train),
                                                           tests[nx], gas)
         result["runs"][name] = entry
+    (out_dir / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    return result
+
+
+def trajectory_pairs(U_traj: FloatArray, n: int) -> tuple[FloatArray, FloatArray]:
+    """Pares ``(U_k, U_{k+1})`` con paso ``Δt = T/n`` a partir de las trayectorias guardadas.
+
+    Args:
+        U_traj: ``(N, S+1, 3, Nx)`` con ``S`` pasos equiespaciados en ``[0, T]``
+            (``S = 10`` en el dataset).
+        n: pasos autorregresivos; debe dividir a ``S``.
+
+    Returns:
+        ``(X, Y)``, cada uno ``(N·n, 3, Nx)``: las ``n`` transiciones de cada
+        trayectoria entre las instantáneas ``0, S/n, 2S/n, ..., S``.
+    """
+    n_snap = U_traj.shape[1] - 1
+    if n < 1 or n_snap % n:
+        raise ValueError(f"n = {n} no divide los {n_snap} pasos de la trayectoria")
+    idx = np.arange(0, n_snap + 1, n_snap // n)
+    shape = (-1, *U_traj.shape[2:])
+    return U_traj[:, idx[:-1]].reshape(shape), U_traj[:, idx[1:]].reshape(shape)
+
+
+@torch.no_grad()
+def rollout(model: NormalizedFNO1d, U0: FloatArray, n: int,
+            device: str = "cpu") -> tuple[np.ndarray, np.ndarray]:
+    """Aplica el modelo de un paso ``n`` veces desde ``U0``, muestra a muestra.
+
+    No se corrige ni se detiene un estado no físico: el despliegue sigue y
+    las métricas lo registran (E5 mide el esquema tal cual).
+
+    Returns:
+        ``states`` ``(N, n+1, 3, Nx)`` (float32; ``states[:, 0] = U0``) y
+        ``times`` ``(N,)``: segundos de las ``n`` llamadas de cada muestra (E7).
+    """
+    model.eval().to(device)
+    x = torch.as_tensor(np.asarray(U0), dtype=torch.float32)
+    states, times = [], []
+    for i in range(x.shape[0]):
+        u = x[i : i + 1].to(device)
+        traj = [u.cpu()]
+        t0 = time.perf_counter()
+        for _ in range(n):
+            u = model(u)
+            traj.append(u.cpu())
+        if device.startswith("cuda"):
+            torch.cuda.synchronize()
+        times.append(time.perf_counter() - t0)
+        states.append(torch.stack(traj, dim=1))
+    return torch.cat(states).numpy(), np.asarray(times)
+
+
+def _growth(states: FloatArray, test: dict[str, np.ndarray], n: int, gas: GasParams) -> dict:
+    """Error, conservación y positividad en cada paso del despliegue frente a ``U_traj``."""
+    n_snap = test["U_traj"].shape[1] - 1
+    out: dict[str, list] = {"step": [], "t_fraction": [], "l2_mean": [], "l2_mean_riemann": [],
+                            "l2_mean_smooth": [], "cons_E_mean": [], "physical": []}
+    fam = np.asarray(test["family"])
+    for k in range(1, n + 1):
+        ref = test["U_traj"][:, k * n_snap // n]
+        l2 = metrics.relative_l2_by_variable(states[:, k], ref)[:, 0]
+        out["step"].append(k)
+        out["t_fraction"].append(k / n)
+        out["l2_mean"].append(float(np.mean(l2)))
+        out["l2_mean_riemann"].append(float(np.mean(l2[fam == "riemann"])))
+        out["l2_mean_smooth"].append(float(np.mean(l2[fam == "smooth"])))
+        out["cons_E_mean"].append(float(np.mean(metrics.conservation_error(states[:, k], test["U0"], gas)[:, 2])))
+        out["physical"].append(float(np.mean(metrics.positivity_report(states[:, k], gas)["physical"])))
+    return out
+
+
+def run_e5(out_dir: Path, train: dict[str, np.ndarray], test: dict[str, np.ndarray], gas: GasParams,
+           steps: tuple[int, ...] = E5_STEPS, direct: tuple[dict, Path] | None = None,
+           model_cfg: FNO1dConfig = BASE_MODEL, base_train: TrainConfig = BASE_TRAIN,
+           target_steps: int = TARGET_STEPS) -> dict:
+    """E5: modelo directo ``U(0) -> U(T)`` frente a ``n`` pasos autorregresivos de ``Δt = T/n``.
+
+    Para cada ``n`` entrena un modelo de un paso con los pares de
+    :func:`trajectory_pairs` (entrenamiento de un paso, con cada par
+    independiente) y el MISMO presupuesto de pasos del optimizador que el
+    directo (decisiones de la Fase 4.5). Lo despliega desde ``U0`` en test y
+    compara el estado final con el mismo ``UT`` que el modelo directo.
+
+    Args:
+        direct: ``(resumen, carpeta)`` del modelo directo ya entrenado (el
+            ``n1000`` de E2), que se añade como ``n = 1``.
+
+    Returns:
+        ``{"runs": {"n1": ..., "n2": ..., ...}}``; cada run tiene ``metrics``,
+        ``gibbs``, ``growth`` (por paso) y tiempos. Escribe ``out_dir/metrics.json``
+        y ``out_dir/n<k>/{model.pt, predictions.npz}`` (``predictions.npz``
+        incluye además ``U_rollout`` ``(N, n+1, 3, Nx)``).
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result: dict = {"target_steps": target_steps, "runs": {}}
+    if direct is not None:
+        summary, run_dir = direct
+        with np.load(run_dir / "predictions.npz") as pred:
+            U_pred = pred["U_pred"]
+        result["runs"]["n1"] = dict(summary, n=1, reused_from=f"{run_dir.parent.name}/{run_dir.name}",
+                                    gibbs=gibbs_report(U_pred, test["UT"], test["family"], gas),
+                                    growth=_growth(np.stack([test["U0"], U_pred], axis=1), test, 1, gas))
+    for n in steps:
+        X, Y = trajectory_pairs(train["U_traj"], n)
+        cfg = replace(base_train, epochs=epochs_for_steps(X.shape[0], base_train.batch_size, target_steps))
+        run_dir = out_dir / f"n{n}"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        torch.manual_seed(cfg.seed)
+        model = NormalizedFNO1d(model_cfg)
+        history = train_model(model, X, Y, cfg)
+        torch.save(model.state_dict(), run_dir / "model.pt")
+        states, times = rollout(model, test["U0"], n, device=cfg.device)
+        np.savez_compressed(run_dir / "predictions.npz", U_pred=states[:, -1], inference_times=times,
+                            U_rollout=states)
+        result["runs"][f"n{n}"] = {
+            "n": n, "model_config": asdict(model_cfg), "train_config": asdict(cfg),
+            "n_pairs": int(X.shape[0]), "n_params": int(history["n_params"]),
+            "train_time_s": float(history["train_time_s"]),
+            "loss": [float(v) for v in history["loss"]], "final_loss": float(history["loss"][-1]),
+            "inference_time_mean_s": float(np.mean(times)),
+            **_full_report(states[:, -1], test, gas),
+            "growth": _growth(states, test, n, gas),
+        }
     (out_dir / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result

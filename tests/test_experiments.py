@@ -410,3 +410,120 @@ def test_constant_output_operator_is_discretization_invariant(tmp_path: Path) ->
         np.testing.assert_allclose(U, np.broadcast_to(mean[None, :, None], U.shape), rtol=1e-6)
     direct, repeat = out["runs"]["zero"]["nx"]["nx128"], out["runs"]["zero"]["fno_repeat"]["nx128"]
     assert direct["metrics"]["all"]["l2_total"]["mean"] == pytest.approx(repeat["metrics"]["all"]["l2_total"]["mean"])
+
+
+# --- E5 ---------------------------------------------------------------------------------
+
+def _trajectories(n: int, n_snap: int = 10, nx: int = NX) -> np.ndarray:
+    """``U_traj`` ``(n, n_snap+1, 3, nx)``: una traslación de una celda por instantánea.
+
+    Cada instantánea es distinta de las demás, así que un índice equivocado se detecta.
+    """
+    U0 = _dataset(n, seed=11)["U0"][..., :nx]
+    traj = np.stack([np.roll(U0, k, axis=-1) for k in range(n_snap + 1)], axis=1)
+    return traj
+
+
+class _RollOneCell(torch.nn.Module):
+    """'Modelo' exacto de un paso: traslación periódica de una celda."""
+
+    def forward(self, u: torch.Tensor) -> torch.Tensor:
+        return torch.roll(u, 1, dims=-1)
+
+
+def test_trajectory_pairs_indices() -> None:
+    traj = _trajectories(3)
+    X, Y = ex.trajectory_pairs(traj, 1)
+    np.testing.assert_array_equal(X, traj[:, 0])
+    np.testing.assert_array_equal(Y, traj[:, 10])
+    X, Y = ex.trajectory_pairs(traj, 5)
+    assert X.shape == (15, 3, NX)
+    np.testing.assert_array_equal(X[:5], traj[0, [0, 2, 4, 6, 8]])    # orden: muestra, después transición
+    np.testing.assert_array_equal(Y[:5], traj[0, [2, 4, 6, 8, 10]])
+    X, Y = ex.trajectory_pairs(traj, 10)
+    np.testing.assert_array_equal(Y.reshape(3, 10, 3, NX)[:, :-1], X.reshape(3, 10, 3, NX)[:, 1:])
+    for bad in (0, 3, 4, 20):
+        with pytest.raises(ValueError):
+            ex.trajectory_pairs(traj, bad)
+
+
+def test_rollout_applies_the_step_n_times() -> None:
+    """Con un paso exacto (traslación de una celda), el estado ``k`` es ``roll(U0, k)``."""
+    U0 = _dataset(3)["U0"]
+    states, times = ex.rollout(_RollOneCell(), U0, 4)
+    assert states.shape == (3, 5, 3, NX) and times.shape == (3,) and np.all(times > 0)
+    for k in range(5):
+        np.testing.assert_allclose(states[:, k], np.roll(U0, k, axis=-1).astype(np.float32), rtol=0, atol=0)
+
+
+def test_rollout_matches_successive_forward_calls(tiny_run: tuple[dict, Path]) -> None:
+    model = ex.load_trained_model(*tiny_run)
+    U0 = _multires(4, (32,))[32]["U0"]
+    states, _ = ex.rollout(model, U0, 3)
+    with torch.no_grad():
+        u = torch.as_tensor(U0[1:2], dtype=torch.float32)
+        for _ in range(3):
+            u = model(u)
+    np.testing.assert_array_equal(states[1, -1], u[0].numpy())
+
+
+def test_growth_zero_for_exact_rollout_and_hand_value_for_persistence() -> None:
+    traj = _trajectories(4)
+    test = {"U0": traj[:, 0], "U_traj": traj, "family": np.array(["riemann", "smooth"] * 2)}
+    exact = ex._growth(traj[:, [0, 2, 4, 6, 8, 10]], test, 5, GAS)
+    assert exact["step"] == [1, 2, 3, 4, 5] and exact["t_fraction"] == pytest.approx([0.2, 0.4, 0.6, 0.8, 1.0])
+    assert exact["l2_mean"] == [0.0] * 5 and exact["physical"] == [1.0] * 5
+    assert max(exact["cons_E_mean"]) < 1e-15
+
+    persistence = np.repeat(traj[:, :1], 3, axis=1)              # n = 2: U0, U0, U0
+    grown = ex._growth(persistence, test, 2, GAS)
+    for k, snap in ((1, 5), (2, 10)):
+        ref = traj[:, snap]
+        hand = np.linalg.norm(traj[:, 0] - ref, axis=(1, 2)) / np.linalg.norm(ref, axis=(1, 2))
+        assert grown["l2_mean"][k - 1] == pytest.approx(hand.mean(), rel=1e-12)
+        assert grown["l2_mean_riemann"][k - 1] == pytest.approx(hand[::2].mean(), rel=1e-12)
+
+
+def _e5_data() -> tuple[dict, dict]:
+    traj_train, traj_test = _trajectories(4), _trajectories(4)[::-1].copy()
+    train = {"U0": traj_train[:, 0], "UT": traj_train[:, -1], "U_traj": traj_train}
+    test = {"U0": traj_test[:, 0], "UT": traj_test[:, -1], "U_traj": traj_test,
+            "family": np.array(["riemann", "smooth"] * 2)}
+    return train, test
+
+
+def test_run_e5_outputs_budget_and_consistency(tmp_path: Path) -> None:
+    train, test = _e5_data()
+    base = TrainConfig(batch_size=4, lr=1e-3, seed=0)
+    out = ex.run_e5(tmp_path, train, test, GAS, steps=(2, 5), model_cfg=TINY_MODEL, base_train=base,
+                    target_steps=10)
+    assert list(out["runs"]) == ["n2", "n5"]
+    for n in (2, 5):
+        r = out["runs"][f"n{n}"]
+        assert r["n_pairs"] == 4 * n
+        steps = r["train_config"]["epochs"] * math.ceil(4 * n / 4)
+        assert 10 <= steps < 10 + math.ceil(4 * n / 4)
+        assert len(r["growth"]["l2_mean"]) == n
+        with np.load(tmp_path / f"n{n}" / "predictions.npz") as pred:
+            assert pred["U_rollout"].shape == (4, n + 1, 3, NX)
+            np.testing.assert_array_equal(pred["U_rollout"][:, -1], pred["U_pred"])
+            np.testing.assert_array_equal(pred["U_rollout"][:, 0], test["U0"].astype(np.float32))
+            assert pred["inference_times"].shape == (4,)
+        # El L2 en T (frente a UT) y el último punto de la curva (frente a U_traj[-1]) coinciden aquí: UT = U_traj[-1].
+        assert r["metrics"]["all"]["l2_total"]["mean"] == pytest.approx(r["growth"]["l2_mean"][-1], rel=1e-9)
+    loaded = json.loads((tmp_path / "metrics.json").read_text(encoding="utf-8"))
+    assert json.dumps(loaded, sort_keys=True) == json.dumps(out, sort_keys=True)
+
+
+def test_run_e5_includes_direct_model_and_rejects_mismatch(tmp_path: Path) -> None:
+    train, test = _e5_data()
+    run_dir = tmp_path / "E2" / "n1000"
+    run_dir.mkdir(parents=True)
+    np.savez_compressed(run_dir / "predictions.npz", U_pred=test["UT"], inference_times=np.ones(4))
+    out = ex.run_e5(tmp_path / "E5", train, test, GAS, steps=(), direct=({"n_train": 4}, run_dir))
+    n1 = out["runs"]["n1"]
+    assert n1["n"] == 1 and n1["reused_from"] == "E2/n1000" and n1["n_train"] == 4
+    assert n1["growth"]["l2_mean"] == [0.0] and n1["gibbs"]["all"]["tv_ratio_rho"]["mean"] == pytest.approx(1.0)
+    np.savez_compressed(run_dir / "predictions.npz", U_pred=test["UT"][:2], inference_times=np.ones(2))
+    with pytest.raises(ValueError):
+        ex.run_e5(tmp_path / "E5b", train, test, GAS, steps=(), direct=({"n_train": 4}, run_dir))
