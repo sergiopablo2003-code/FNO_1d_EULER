@@ -554,3 +554,23 @@ verificaciones y errores detectados.
   - **Tolerancia demasiado estricta en un test:** la meseta de Sod falló en 1 de 384 elementos, con un error relativo de 1.1e-14 frente a una tolerancia de 1e-14. No es un fallo del código. La media `nx·(F(x_{j+1}) - F(x_j))` amplifica el redondeo en un factor ~`nx` (unos 1e-13). Se cambió la tolerancia a 1e-12 y se dejó la justificación en un comentario.
   - **Error 14 (tests que copiaban la implementación):** en el test de mutación, la mutación "Lax con `u = 0`" sobrevivió. Los tests importaban `RIEMANN_OOD` y `SHU_OSHER_POST` del propio módulo, así que comparaban la implementación consigo misma. Se reescribieron con los valores de la literatura (Toro 2009; Shu y Osher 1989) escritos de forma independiente en el test. Ahora detectan la velocidad de Lax y una `p` de Shu-Osher errónea.
   - Las otras 5 mutaciones se detectaron todas: estados intercambiados, franja asimétrica, fase de Shu-Osher, momento postchoque perdido y posición del choque.
+
+### [2026-12-09] - Fase 3.4a: funciones de auditoría del dataset
+- **Prompt / Objetivo:** Implementar la auditoría del dataset: integridad, rangos, intensidad de choques y consistencia entre conjuntos. Decisiones aprobadas:
+  - `tests/test_audit.py` con datos sintéticos y `tests/test_dataset.py` sobre `data/*.npz`, omitido si los archivos no existen;
+  - criterios fijados antes de ver los datos: cero `NaN`, 100 % de positividad, deriva de conservación ≤ 1e-12, familias 50/50, semillas disjuntas, tests alineados, todas las muestras de la familia B con choque, y al menos un 5 % de choques iniciales de la familia A con `M < 1.5` y otro 5 % con `M > 2.5`.
+- **Cambios producidos:**
+  - `src/data/audit.py` (nuevo):
+    - `mach_from_pressure_ratio`: Rankine-Hugoniot.
+    - `integrity_report`: valores no finitos, fracción de celdas con `rho` o `p` ≤ 0 en `U0`, `UT` y `U_traj`, y deriva de conservación normalizada con `∫|q(0)|` (no con `|∫q(0)|`, por los Errores 4–5).
+    - `range_report`: `rho`, `u`, `p` y `|u|/c` por familia, en `t0` y en `T`.
+    - `initial_jump_mach`: Mach exacto de los choques que nacen en `t = 0` en la familia A, reconstruyendo los parámetros desde la semilla y usando `star_state`.
+    - `final_shock_mach`: estimación numérica en `T` (máximos locales del sensor y `max p / min p` en ±3 celdas).
+    - `split_consistency`: semillas disjuntas e iguales entre resoluciones, alineación por bloques y balance de familias.
+- **Verificación / Errores detectados:**
+  - Comprobación rápida con 20 muestras de entrenamiento y 6 de test en 128 y 256:
+    - sin valores no finitos, positividad del 100 % y deriva de 3e-16;
+    - semillas disjuntas, alineación con error de 3.2e-14 y familias 50/50.
+  - **Validación de `final_shock_mach` frente a un valor exacto:** Sod periódico a `t = 0.1` con `Nx = 512` da `M = 1.6575` en los dos choques especulares, frente al exacto `M = 1.6556` (`p*/p_R = 3.031`, Toro). La diferencia es del 0.1 %.
+  - **Aviso sobre el criterio de choques fuertes:** en la muestra de prueba sólo 2 de 34 choques iniciales de la familia A tienen `M > 2.5` (6 %), muy cerca del umbral del 5 %. Se comprobará con el dataset completo en la 3.5. Si no se cumple, se informará al usuario; el criterio no se ajusta a posteriori.
+  - `pytest`: 183 passed.
