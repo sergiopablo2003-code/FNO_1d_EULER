@@ -992,3 +992,14 @@ verificaciones y errores detectados.
   - Compila sin avisos, `Overfull` ni referencias rotas; 16 páginas (antes 17).
   - Índice: E5 en la p. 8; E6, E7, Conclusiones y la bibliografía en la p. 9, que queda medio vacía. El apéndice A empieza en la p. 10, así que hay **~1,5 páginas libres** para E6, E7 y las conclusiones sin pasar de 10.
   - Se revisó la maquetación de todas las páginas del cuerpo en imagen.
+
+### [2026-12-09] - Fase R3b: redacción de E6 y E7 en el informe
+- **Prompt / Objetivo:** Redactar E6 y E7 con el mismo formato que E2–E5 (qué se mide y por qué, montaje, tabla, resultados y conclusión). En E7 se usa la conclusión equilibrada aprobada: no compensa en 1D con un solver barato, el balance mejora con un solver más caro, y las extrapolaciones a 2D/3D y GPU se marcan como no medidas.
+- **Cambios producidos:** `report/informe.tex` (sólo con el editor) y `report/informe.pdf`:
+  - E6: tabla `tab:e6` con el error L2 de la prueba y de Sod, Lax y Shu-Osher para la persistencia, el directo con entrada `U`, el directo con entrada `W` y el autorregresivo con `n = 5`; la predicción no física va marcada.
+  - E7: ecuación `eq:nstar` y tabla `tab:e7` con 8 filas (costes, aceleración, entrenamiento y `N*`).
+- **Verificación / Errores detectados:**
+  - Las cifras salen de los `metrics.json` de E6 y E7. Al repasarlas se corrigió el coste del detector, de 181 s a 180 s (872 × 0,207 s).
+  - Al redactar se corrigió también una afirmación mía anterior: el solver **no** escala medido como `N_x^2`. De 256 a 1024 celdas crece ×5,8, no ×16, probablemente porque en mallas pequeñas pesa el coste fijo de Python. En el texto se dan los factores medidos (solver ×5,8 y FNO ×1,7).
+  - Compila sin avisos; 18 páginas.
+  - **Exceso de extensión:** el cuerpo ocupa ahora 10 páginas completas y la bibliografía cae sola en la 11, con las conclusiones todavía pendientes. Hay que recortar ~0,6 páginas (R3c).
