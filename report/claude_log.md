@@ -594,3 +594,27 @@ verificaciones y errores detectados.
     - sin desempate, Rankine-Hugoniot erróneo, rarefacciones contadas como choques, normalización por `|∫q|` y disyunción de semillas invertida: todos detectados;
     - **la orientación invertida de los saltos sobrevivió** con las configuraciones simétricas (Sod especular y flujos que chocan). Se añadió la configuración asimétrica de 3 tramos y ahora se detecta.
   - `pytest`: 195 passed y 12 omitidos (`test_dataset.py`, sin datos todavía).
+
+### [2026-12-09] - Fase 3.5: generación del dataset desde `run_all.py` (criterio de choques fuertes NO cumplido)
+- **Prompt / Objetivo:** Añadir la etapa `data` a `run_all.py`, generar el dataset completo y aplicar `tests/test_dataset.py`.
+- **Cambios producidos:**
+  - `run_all.py`:
+    - opción `--stage {all, e1, data}`;
+    - `stage_data`: se omite si los archivos ya existen (salvo con `--rerun`); genera `train_256` (1000 muestras, `U_traj` con 10 pasos), `test_{256,512,1024}` (200 muestras con las mismas semillas; `U_traj` sólo en 256) y `ood/{sod,lax,shu_osher}` en 256 celdas.
+  - `data/` (fuera de Git): `train_256` ocupa 63 MB, `test_256` 13 MB, `test_512` 3.4 MB, `test_1024` 6.6 MB, y los casos OOD menos de 12 KB cada uno.
+- **Verificación / Errores detectados:**
+  - Generación en 635 s.
+  - Rechazo de la familia B: 42.7 % en entrenamiento (372 de 872) y 40.5 % en test (68 de 168).
+  - Tiempo medio del solver por muestra: 0.095 s en 256 celdas, 0.201 s en 512 y 0.545 s en 1024.
+  - `tests/test_dataset.py`: **11 passed y 1 failed**. Cumplen los criterios de integridad (`NaN`, positividad, conservación), consistencia (semillas, alineación, familias 50/50), choque en todas las muestras de la familia B y casos OOD.
+  - **Criterio no cumplido (fijado antes de ver los datos):** sólo el **4.54 %** de los choques iniciales de la familia A tiene `M > 2.5`, frente al 5 % exigido (1586 choques; mediana 1.34; `M > 2` en el 13.5 %; máximo 4.54). Los choques débiles sí se cumplen: el 63.9 % tiene `M < 1.5`. Siguiendo lo acordado, el criterio no se ajusta y se consulta al usuario.
+  - Datos complementarios:
+    - la familia B sólo produce choques débiles en `T` (mediana 1.22, máximo 1.61);
+    - los choques fuertes vienen sólo de la familia A (`M > 2.5` en el 4 % en `T`);
+    - el choque de Shu-Osher (`M = 3`) está por encima del percentil 98.5 de los datos de entrenamiento;
+    - Lax tiene `M = 1.96`.
+  - Simulación de rangos alternativos (4000 saltos, sólo análisis, sin tocar `src/`), con la fracción de `M > 2.5`:
+    - rangos actuales: 4.3 %;
+    - `p` en `[0.05, 2]`: 11.4 %;
+    - `p` en `[0.1, 5]`: 10.5 %;
+    - `u` en `[-1.5, 1.5]`: 7.3 %.
