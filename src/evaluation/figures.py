@@ -105,15 +105,16 @@ def plot_e1_convergence(metrics: dict, out_path: Path) -> None:
 
 
 def make_e1_figures(metrics: dict, fig_dir: Path) -> list[Path]:
-    """Genera las figuras de E1 en ``fig_dir`` y devuelve sus rutas."""
+    """Genera las figuras de E1 que usa el informe en ``fig_dir`` y devuelve sus rutas.
+
+    Sólo la convergencia: los perfiles de Sod salieron del informe por espacio
+    (Fase R3c). :func:`plot_toro_profiles` sigue disponible para los notebooks.
+    """
     apply_style()
     fig_dir.mkdir(parents=True, exist_ok=True)
-    paths = [fig_dir / "e1_sod_profiles.pdf", fig_dir / "e1_test3_profiles.pdf",
-             fig_dir / "e1_convergence.pdf"]
-    plot_toro_profiles("test1", 200, paths[0])
-    plot_toro_profiles("test3", 200, paths[1])
-    plot_e1_convergence(metrics, paths[2])
-    return paths
+    path = fig_dir / "e1_convergence.pdf"
+    plot_e1_convergence(metrics, path)
+    return [path]
 
 
 # --- E2–E4: figura conjunta del FNO -------------------------------------------------
@@ -256,4 +257,80 @@ def make_fno_e2_e4_figure(e2: dict, e4: dict, test: dict[str, np.ndarray] | None
                 "p_pred": {k_c: to_p(U[i]) for k_c, U in preds.items()}, "sample": i}
     path = fig_dir / "fno_e2_e4.pdf"
     plot_fno_e2_e4(e2, e4, zoom, path)
+    return path
+
+
+# --- Apéndice B: resumen del conjunto de datos ----------------------------------------
+
+#: Mach del choque principal de los casos fuera de distribución (auditoría de la Fase 3).
+MACH_OOD: dict[str, float] = {"Lax": 1.96, "Shu–Osher": 3.0}
+
+
+def shock_mach_samples(train: dict[str, np.ndarray],
+                       gas: GasParams = GasParams()) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """Números de Mach de los choques del conjunto de entrenamiento.
+
+    Returns:
+        ``(mach0, machT)``. ``mach0`` son los Mach exactos de los choques que
+        nacen de los saltos iniciales de la familia A (``initial_jump_mach``,
+        reconstruidos desde la semilla). ``machT`` es ``{"riemann", "smooth"}``
+        -> Mach estimados en ``UT`` (``final_shock_mach``).
+    """
+    from src.data.audit import final_shock_mach, initial_jump_mach   # import local: evita ciclos
+
+    fam = np.asarray(train["family"])
+    mach0 = np.concatenate([initial_jump_mach(int(s), gas) for s in train["seeds"][fam == "riemann"]])
+    machT = {f: np.concatenate([final_shock_mach(train["UT"][i], gas) for i in np.flatnonzero(fam == f)])
+             for f in ("riemann", "smooth")}
+    return mach0, machT
+
+
+def plot_mach_hist(ax: plt.Axes, mach0: np.ndarray, machT: dict[str, np.ndarray]) -> None:
+    """Histograma (densidad, escala log) de la intensidad de los choques, con Lax y Shu–Osher marcados."""
+    bins = np.linspace(1.0, 7.0, 49)
+    ax.hist(mach0, bins=bins, density=True, histtype="stepfilled", alpha=0.25, color=SERIES[0],
+            label="A, $t=0$ (exacto)")
+    ax.hist(machT["riemann"], bins=bins, density=True, histtype="step", color=SERIES[0], label="A, $t=T$")
+    ax.hist(machT["smooth"], bins=bins, density=True, histtype="step", color=SERIES[1], label="B, $t=T$")
+    for k, (name, M) in enumerate(MACH_OOD.items()):
+        ax.axvline(M, color=INK_SOFT, ls=":" if k == 0 else "--", lw=1)
+        ax.text(M + 0.05, 0.93 - 0.08 * k, name, transform=ax.get_xaxis_transform(), fontsize=7, color=INK_SOFT)
+    ax.set_xlabel("número de Mach del choque $M$")
+    ax.set_ylabel("densidad")
+    ax.set_yscale("log")
+    ax.legend(fontsize=6, loc="upper right", bbox_to_anchor=(1.0, 0.72))
+
+
+def plot_dataset_overview(train: dict[str, np.ndarray], mach0: np.ndarray,
+                          machT: dict[str, np.ndarray], out_path: Path,
+                          gas: GasParams = GasParams()) -> None:
+    """Figura del apéndice B: presión en t = 0 y T de la primera muestra de cada familia, e histograma de Mach."""
+    fig, axes = plt.subplots(1, 3, figsize=(TEXT_WIDTH_IN, 2.3), gridspec_kw={"width_ratios": [1, 1, 1.3]})
+    x = train["x"]
+    fam = np.asarray(train["family"])
+    for ax, f, tag, color in ((axes[0], "riemann", "(a) familia A", SERIES[0]),
+                              (axes[1], "smooth", "(b) familia B", SERIES[1])):
+        i = int(np.flatnonzero(fam == f)[0])
+        ax.plot(x, conservative_to_primitive(train["U0"][i], gas)[2], color=INK_SOFT, ls="--", lw=1.0,
+                label="$t=0$")
+        ax.plot(x, conservative_to_primitive(train["UT"][i], gas)[2], color=color, label="$t=T$")
+        ax.set_title(tag, fontsize=8)
+        ax.set_xlabel("$x$")
+    axes[0].set_ylabel("$p$")
+    axes[0].legend(fontsize=6)
+    plot_mach_hist(axes[2], mach0, machT)
+    axes[2].set_title("(c) intensidad de los choques", fontsize=8)
+    fig.tight_layout()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, metadata=PDF_METADATA)
+    plt.close(fig)
+
+
+def make_dataset_overview_figure(train: dict[str, np.ndarray], fig_dir: Path,
+                                 gas: GasParams = GasParams()) -> Path:
+    """Calcula los Mach y escribe ``fig_dir/dataset_overview.pdf`` (unos 30 s en CPU)."""
+    apply_style()
+    mach0, machT = shock_mach_samples(train, gas)
+    path = fig_dir / "dataset_overview.pdf"
+    plot_dataset_overview(train, mach0, machT, path, gas)
     return path

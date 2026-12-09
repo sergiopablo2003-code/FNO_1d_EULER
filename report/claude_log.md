@@ -1044,3 +1044,19 @@ verificaciones y errores detectados.
   - Arreglos de las figuras:
     - el despliegue de E5 no tenía leyenda para las curvas del solver;
     - las etiquetas de N* se solapaban.
+
+### [2026-12-09] - Fase 5.1: figura del apéndice B desde `run_all.py` y limpieza de las figuras de E1
+- **Prompt / Objetivo:** Que `run_all.py` regenere `dataset_overview.pdf`, que hasta ahora sólo generaba el notebook 03. Decisión 2 (a): dejar de generar las figuras de E1 que el informe ya no usa.
+- **Cambios producidos:**
+  - `src/evaluation/figures.py`: `MACH_OOD`, `shock_mach_samples`, `plot_mach_hist`, `plot_dataset_overview` y `make_dataset_overview_figure`, trasladadas desde el notebook 03 sin cambios de dibujo. `make_e1_figures` genera ahora sólo `e1_convergence.pdf`; `plot_toro_profiles` se mantiene para los notebooks.
+  - `run_all.py`: la etapa `data` dibuja la figura también si los datos ya existen. La generación pasa a `_generate_data()`.
+  - `notebooks/03_dataset_euler_diagnostico.ipynb`: el cálculo de Mach, el histograma y la figura final llaman a las funciones de `src/`, así que hay una sola fuente. Se volvió a ejecutar completo (18 s).
+  - `results/figures/e1_sod_profiles.pdf` y `e1_test3_profiles.pdf` se eliminan de Git; `results/figures/` contiene exactamente las 4 figuras del informe.
+  - `tests/test_figures.py` (+3):
+    - Sod resuelto con el solver: el Mach estimado coincide con el exacto (1,6556) con un error menor del 2 %; contacto y rarefacción no cuentan como choques; un estado uniforme no aporta ninguno; la semilla de la familia B no entra en `mach0`;
+    - la figura es determinista byte a byte;
+    - `make_e1_figures` sólo escribe la figura de convergencia.
+- **Verificación / Errores detectados:**
+  - `dataset_overview.pdf` generado desde el notebook y desde `run_all.py --stage data` es **idéntico byte a byte** al anterior.
+  - Test de mutación: se detectan incluir semillas de B en `mach0`, contar choques de todas las familias, generar de nuevo los perfiles de E1 y guardar sin metadatos deterministas. Sobrevive cambiar el orden de las claves de `machT`, que es una mutación equivalente (diccionario indexado por familia).
+  - `pytest`: 291 passed.

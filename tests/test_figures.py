@@ -75,3 +75,59 @@ def test_figure_with_zoom_is_deterministic(tmp_path: Path) -> None:
     a = figures.make_fno_e2_e4_figure(e2, e4, test, preds, tmp_path / "a").read_bytes()
     b = figures.make_fno_e2_e4_figure(e2, e4, test, preds, tmp_path / "b").read_bytes()
     assert a == b
+
+
+# --- Apéndice B (dataset_overview) y E1 -------------------------------------------------
+
+SOD_SHOCK_MACH = 1.6556   # Toro, test 1: p*/p_R = 0.30313/0.1 => M = sqrt(1 + (g+1)/(2g) (p*/p_R - 1))
+
+
+def _sod_at_t(nx: int = 400) -> np.ndarray:
+    """Tubo de Sod resuelto con MUSCL-HLLC en t = 0.25 (contornos transmisivos): un choque, M exacto conocido."""
+    from src.evaluation.solver_verification import TORO_PROBLEMS
+    from src.solvers.muscl_hllc import solve
+    from src.state import Grid, SolverConfig
+
+    W_L, W_R, x0, t = TORO_PROBLEMS["test1"]
+    grid = Grid(nx)
+    W0 = np.where(grid.x_centers < x0, np.array(W_L)[:, None], np.array(W_R)[:, None])
+    return solve(primitive_to_conservative(W0, GAS), grid, GAS, SolverConfig(cfl=0.9, t_final=t), bc="transmissive")
+
+
+def _overview_train(smooth_seed: int = 1) -> dict[str, np.ndarray]:
+    """Dos muestras: familia A con el Sod resuelto y familia B con un estado uniforme (sin choques)."""
+    sod = _sod_at_t()
+    nx = sod.shape[-1]
+    uniform = primitive_to_conservative(np.stack([np.ones(nx), 0.3 * np.ones(nx), np.ones(nx)]), GAS)
+    return {"U0": np.stack([sod, uniform]), "UT": np.stack([sod, uniform]),
+            "family": np.array(["riemann", "smooth"]), "seeds": np.array([0, smooth_seed]),
+            "x": (np.arange(nx) + 0.5) / nx}
+
+
+def test_shock_mach_samples_recovers_exact_sod_mach_and_ignores_family_b() -> None:
+    mach0, machT = figures.shock_mach_samples(_overview_train(), GAS)
+    assert machT["riemann"].shape == (1,)                                  # un solo choque: ni contacto ni rarefacción
+    assert abs(machT["riemann"][0] - SOD_SHOCK_MACH) / SOD_SHOCK_MACH < 0.02
+    assert machT["smooth"].size == 0                                       # estado uniforme: sin choques
+    assert mach0.size > 0 and np.all(mach0 > 1.0)                          # un choque tiene M > 1
+    other, _ = figures.shock_mach_samples(_overview_train(smooth_seed=12345), GAS)
+    np.testing.assert_array_equal(mach0, other)                            # la semilla de B no entra en mach0
+
+
+def test_dataset_overview_is_deterministic(tmp_path: Path) -> None:
+    train = _overview_train()
+    mach0, machT = np.array([1.2, 1.5, 2.0]), {"riemann": np.array([1.4]), "smooth": np.array([1.1, 1.2])}
+    paths = [tmp_path / "a.pdf", tmp_path / "b.pdf"]
+    for p in paths:
+        figures.plot_dataset_overview(train, mach0, machT, p, GAS)
+    assert paths[0].stat().st_size > 0
+    assert paths[0].read_bytes() == paths[1].read_bytes()
+
+
+def test_make_e1_figures_writes_only_the_convergence_figure(tmp_path: Path) -> None:
+    nx = [100, 200, 400]
+    toro = {f"test{k}": {"nx": nx, "l1": {"rho": [1e-2, 6e-3, 3e-3]}} for k in range(1, 6)}
+    metrics = {"toro": toro, "smooth": {"nx": [32, 64, 128], "l1_rho": [8e-3, 2e-3, 5e-4]}}
+    paths = figures.make_e1_figures(metrics, tmp_path)
+    assert paths == [tmp_path / "e1_convergence.pdf"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["e1_convergence.pdf"]
