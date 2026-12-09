@@ -49,7 +49,7 @@ En lugar de un único notebook monolítico, `notebooks/` se divide en cuadernos 
   * E5: la última instantánea de `U_traj` difiere de `UT` en ≤ 2e-3, así que ambos esquemas se comparan contra el mismo `UT`.
   * E6: el choque de Shu-Osher ($M = 3$) está en el percentil 94 de intensidades del entrenamiento; Lax ($M = 1.96$), en el 76.
 
-### Fase 4: Entrenamiento del FNO 1D en Euler y Experimentos E2–E7 (`src/training/` & `src/evaluation/`)
+### Fase 4: Entrenamiento del FNO 1D en Euler y Experimentos E2–E7 (`src/training/` & `src/evaluation/`) [COMPLETADA]
 * **Objetivo:** Ejecutar la matriz completa de experimentos guardando `metrics.json` y `predictions.npz` en `results/E*/`.
 * **Tareas:**
   * **E2 (Tamaño del conjunto):** Entrenar con $100, 300$ y $1000$ muestras (`results/E2_dataset_size/`).
@@ -63,6 +63,14 @@ En lugar de un único notebook monolítico, `notebooks/` se divide en cuadernos 
 * **Decisión (antes de E3), resuelta en la Fase 4.1:** significado de "8, 16 y 32 modos". En `neuraloperator`, `n_modes = M` conserva $k = 0, \dots, M/2$. Las dos opciones eran usar `n_modes` = 8, 16, 32 ($k_c$ = 4, 8, 16) o fijar $k_c$ = 8, 16, 32 (`n_modes` = 16, 32, 64). Ver el Hallazgo 1 de la Fase 2.3 en `report/claude_log.md`. **Decidido:** $k_c$ = 8, 16, 32 (`n_modes` = 16, 32, 64), para resolver mejor los choques; el coste por época es prácticamente el mismo (~5 s en CPU). El modelo base de E2, E4, E5 y E6 usa `n_modes = 32` ($k_c = 16$).
 * **Decisión (Fase 4.1):** E7 se mide sólo en CPU (el equipo no tiene GPU con CUDA); el informe lo indicará.
 * **Criterio de cierre:** Todos los `metrics.json` generados; **Notebook 04** completado.
+* **Resultado (2026-12-09):**
+  * E2: error ∝ N^-0.35, sin saturar; 0.111 con N = 1000; un 5.5 % de predicciones no físicas.
+  * E3: el error es el mismo con k_c = 8, 16 y 32; la sobreoscilación se queda en ≈ la constante de Gibbs.
+  * E4: el modelo funciona en 512 y 1024 sin reentrenar (+11 %), pero no hay superresolución real.
+  * E5: autorregresivo con n = 5, 0.071 (−36 %).
+  * E6: entrada U ≈ W; Sod bien, Lax ×2, Shu-Osher falla.
+  * E7: N* ≈ 2·10⁴ en 256 celdas y ≈ 3 200 en 1024.
+  * Todo en `notebooks/04_resultados_E2_E7.ipynb`.
 
 ### Fase 5: Reproducibilidad Total (`run_all.py`) y Cierre del Informe (`report/`)
 * **Objetivo:** Automatización de figuras y cierre documental dentro del límite de 10 páginas.

@@ -1018,3 +1018,29 @@ verificaciones y errores detectados.
 - **Verificación / Errores detectados:**
   - Ninguna referencia queda colgando a `fig:sod` ni a `tab:e4`. Compila sin avisos; 18 páginas.
   - **Sigue habiendo exceso:** las Conclusiones terminan en la p. 10, pero cinco de las seis referencias de la bibliografía pasan a la p. 11 (~0,25 páginas). Queda pendiente decidir si la bibliografía cuenta para el límite de 10 páginas y, si cuenta, cómo recuperar ese espacio.
+
+### [2026-12-09] - Fase 4.8: notebook 04 (resultados de E2–E7) y cierre de la Fase 4
+- **Prompt / Objetivo:** Escribir el notebook 04 completo en una sola tarea (el usuario renunció a partirlo en 4.8a/4.8b), pensado para alguien que no conoce el trabajo. Para cada experimento explica qué se quiere hacer, por qué, y qué implica el resultado para la evaluación del FNO.
+- **Cambios producidos:**
+  - `notebooks/04_resultados_E2_E7.ipynb` (nuevo, 26 celdas, ejecutado con las salidas guardadas, ~10 s). No entrena nada: lee `results/E*/metrics.json` y los `predictions.npz` locales, y usa `src/` (`relative_l2_by_variable`, `select_shock_zoom`, `conservative_to_primitive` y el estilo de `figures.py`). Contenido:
+    - **Introducción para no especialistas:** las ecuaciones de Euler, qué es un FNO, los datos, las métricas, la persistencia como referencia y el modelo base.
+    - **Bloque 0:** una muestra típica de cada familia (la de error mediano).
+    - **E2:** curva de error frente a N por familia, con su pendiente, y el peor caso no físico.
+    - **E3:** espectro del error frente a k_c (la figura que quedó pendiente en la 4.3) y detalle de un choque.
+    - **E4:** el mismo choque evaluado en 256 y 1024 celdas, con el suelo y la referencia repetida.
+    - **E5:** curvas de acumulación del error y despliegue paso a paso.
+    - **E6:** perfiles de ρ y p en Sod, Lax y Shu-Osher con los tres modelos.
+    - **E7:** curvas de coste acumulado con los N* marcados.
+    - **Balance final:** tabla pregunta/respuesta y conclusión.
+  - `ROADMAP.md`: Fase 4 marcada **[COMPLETADA]**, con un resumen de los resultados.
+- **Verificación / Errores detectados:**
+  - Primera ejecución: `KeyError` en E4, porque las métricas por malla cuelgan de `runs[...]["nx"]` y no directamente del modelo. Corregido.
+  - Todas las cifras impresas coinciden con las del informe.
+  - Al revisar las figuras se corrigieron cuatro afirmaciones del texto que no describían bien lo que se ve:
+    - el peor caso no físico de E2 es un pico espurio de gran amplitud (p = −1,87), no un error pequeño que cruza el cero;
+    - en E3 los tres k_c **no** colocan el choque en el mismo sitio: lo desplazan 3–6 celdas;
+    - en E3, a partir de k ≈ 10 el espectro del error es tan grande como el de la señal. Es una consecuencia nueva y coherente con el desplazamiento del choque, y se añadió;
+    - en la familia A hay pequeñas oscilaciones además del desplazamiento.
+  - Arreglos de las figuras:
+    - el despliegue de E5 no tenía leyenda para las curvas del solver;
+    - las etiquetas de N* se solapaban.
