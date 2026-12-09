@@ -853,3 +853,18 @@ verificaciones y errores detectados.
   - Test de mutación con 3 fallos: muestra de mayor error en lugar de la mediana y primer choque en lugar del mayor, detectados. **Sobrevivió** ignorar la familia: con los errores sintéticos iniciales, la mediana global coincidía con la de la familia A. Se cambiaron los errores de la familia B para que no coincidan y ahora se detecta.
   - **Hallazgo para el texto:** en la muestra elegida (test 2, choque en la celda 234), el error del FNO lo domina el **desplazamiento del choque** (~3 celdas), más que la sobreoscilación de Gibbs.
   - `pytest`: 277 passed.
+
+### [2026-12-09] - Fase R1b: redacción de E2, E3 y E4 en el informe
+- **Prompt / Objetivo:** Redactar las secciones E2–E4 de `report/informe.tex` con el formato de E1 (Objetivo, Montaje, Resultados y Conclusión) y la figura `fno_e2_e4.pdf`, mientras E5 entrena.
+- **Cambios producidos:** `report/informe.tex` (editado sólo con el editor, por la regla del Error 17) y `report/informe.pdf`:
+  - tabla de la introducción: E3 pasa a "`k_c` = 8, 16 y 32" y E7 a "Tiempos en CPU";
+  - **incoherencias corregidas, heredadas de decisiones de la Fase 4:**
+    - la ecuación de `ε_cons` (sección 2.5) normalizaba con `|∫q(0)|`; ahora usa `S_q` (`∫|q(0)|` para `rho` y `E`, `∫rho0(|u0| + c0)` para `rho u`) y explica por qué;
+    - el apéndice A decía que E3 usa `k_c` = 4, 8, 16; ahora dice `k_c` = 8, 16, 32 (`n_modes` = 16, 32, 64);
+  - E2: párrafo de configuración común para E2–E7 (modelo, entrenamiento, métricas y persistencia), tabla `tab:e2` y la figura `fig:fno`;
+  - E3: definición de las métricas de Gibbs (TV y sobreoscilación con `δ = 0.078`, calibrada con la constante de Wilbraham-Gibbs) y tabla `tab:e3`. No se citan los tiempos de inferencia de E3, que se midieron con la máquina cargada por los entrenamientos: E3 dio 6.5 / 11.8 / 18.0 ms y E4, en reposo, 6.2 / 7.2 / 8.8 ms para los mismos modelos. Se dejan para E7;
+  - E4: el suelo del solver repetido, la referencia del FNO repetido y la tabla `tab:e4`.
+- **Verificación / Errores detectados:**
+  - Todas las cifras del texto se tomaron de los `metrics.json` de E2–E4 con un script de lectura, sin transcribirlas a mano desde el chat.
+  - **Hallazgo para E7:** los tiempos de inferencia de E3 y E4 para los mismos modelos difieren casi un factor 2. Hay que medirlos con la máquina en reposo, varias repeticiones y calentamiento.
+  - Compilación con `pdflatex` (3 pasadas): sin avisos, `Overfull` ni referencias sin resolver. El PDF tiene 16 páginas. El cuerpo llega a la página 8 (E2 en la 6, E3 en la 6–7 y E4 en la 8), así que quedan unas 2 páginas para E5–E7 y las conclusiones.
