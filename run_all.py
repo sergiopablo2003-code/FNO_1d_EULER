@@ -15,9 +15,9 @@ Uso::
 
     pytest && python run_all.py            # figuras a partir de resultados guardados
     python run_all.py --rerun              # recalcula todo
-    python run_all.py --stage data         # sólo una etapa (all, e1, data, e2, e3, e4, e5, e6, e7)
+    python run_all.py --stage data         # sólo una etapa (all, toy, e1, data, e2, e3, e4, e5, e6, e7)
 
-Las etapas de la Fase 4 (``e2``, ``e3``, ...) entrenan FNO en CPU (E2: unos 50 min; E3: unos 40; E5: unos 60; E6: unos 20)
+Las etapas ``toy`` y de la Fase 4 (``e2``, ``e3``, ...) entrenan FNO en CPU (toy: unos 7 min; E2: unos 50; E3: unos 40; E5: unos 60; E6: unos 20)
 sólo si falta su ``metrics.json`` o con ``--rerun``. ``e4`` sólo evalúa los modelos de E3.
 """
 
@@ -46,11 +46,22 @@ from src.evaluation.figures import (  # noqa: E402
     make_dataset_overview_figure,
     make_e1_figures,
     make_fno_e2_e4_figure,
+    make_toy_figure,
 )
 from src.evaluation.solver_verification import run_e1  # noqa: E402
 from src.solvers.muscl_hllc import solve  # noqa: E402
 from src.state import GasParams, Grid  # noqa: E402
-from src.training.experiments import load_split, run_e2, run_e3, run_e4, run_e5, run_e6, run_e7  # noqa: E402
+from src.training.experiments import (  # noqa: E402
+    load_split,
+    run_e2,
+    run_e3,
+    run_e4,
+    run_e5,
+    run_e6,
+    run_e7,
+    run_toy_diffusion,
+    toy_diffusion_datasets,
+)
 
 ROOT: Path = Path(__file__).resolve().parent
 RESULTS_DIR: Path = ROOT / "results"
@@ -66,6 +77,19 @@ def _load_or_run(metrics_path: Path, rerun: bool, run: Callable[[], dict]) -> di
         return run()
     print(f"  leyendo {metrics_path.relative_to(ROOT)}")
     return json.loads(metrics_path.read_text(encoding="utf-8"))
+
+
+def stage_toy(rerun: bool) -> None:
+    """Apéndice A: FNO de juguete en la ecuación del calor (unos 7 min de entrenamiento en CPU)."""
+    print("[toy] FNO de juguete (difusión)")
+    out_dir = RESULTS_DIR / "toy_diffusion"
+    train, tests = toy_diffusion_datasets()
+    metrics = _load_or_run(out_dir / "metrics.json", rerun, lambda: run_toy_diffusion(out_dir, train, tests))
+    for nx, v in metrics["nx"].items():
+        print(f"  {nx}: error L2 relativo {v['rel_l2_mean']:.3e} ± {v['rel_l2_std']:.1e}")
+    print(f"  error fino / error de entrenamiento = {metrics['superres_ratio']:.4f} (criterio <= 1.05)")
+    path = make_toy_figure(metrics, out_dir, tests, FIGURES_DIR)
+    print(f"  figura {path.relative_to(ROOT)}")
 
 
 def stage_e1(rerun: bool) -> None:
@@ -281,9 +305,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--rerun", action="store_true",
                         help="recalcula todas las métricas en lugar de leer metrics.json")
-    parser.add_argument("--stage", choices=("all", "e1", "data", "e2", "e3", "e4", "e5", "e6", "e7"), default="all",
+    parser.add_argument("--stage", choices=("all", "toy", "e1", "data", "e2", "e3", "e4", "e5", "e6", "e7"), default="all",
                         help="etapa a ejecutar (por defecto, todas)")
     args = parser.parse_args()
+    if args.stage in ("all", "toy"):
+        stage_toy(args.rerun)
     if args.stage in ("all", "e1"):
         stage_e1(args.rerun)
     # Fase 2: la figura del apéndice (fno_toy_superres.pdf) se integrará en la Fase 5

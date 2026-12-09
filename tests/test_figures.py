@@ -131,3 +131,37 @@ def test_make_e1_figures_writes_only_the_convergence_figure(tmp_path: Path) -> N
     paths = figures.make_e1_figures(metrics, tmp_path)
     assert paths == [tmp_path / "e1_convergence.pdf"]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["e1_convergence.pdf"]
+
+
+# --- Apéndice A (fno_toy_superres) -----------------------------------------------------
+
+def _toy_inputs() -> tuple[dict, dict, dict]:
+    """Tres mallas con 5 muestras distinguibles (la muestra j vale j en todas partes)."""
+    tests, preds = {}, {}
+    for nx in (16, 32, 64):
+        U = np.broadcast_to(np.arange(5.0)[:, None, None], (5, 1, nx)).copy()
+        tests[nx] = {"x": np.arange(nx) / nx, "U0": U, "UT": U + 0.5}
+        preds[nx] = U + 0.49
+    rel = {nx: np.array([0.5, 0.1, 0.3, 0.9, 0.2], dtype=np.float32) for nx in tests}   # mediana: 0.3, muestra 2
+    return tests, preds, rel
+
+
+def test_toy_figure_shows_the_median_error_sample(tmp_path: Path) -> None:
+    import matplotlib.pyplot as plt
+
+    tests, preds, rel = _toy_inputs()
+    fig = figures.plot_toy_superres(tests, preds, rel, tmp_path / "toy.pdf", close=False)
+    assert plt.fignum_exists(fig.number)                                  # close=False la deja abierta
+    exact = fig.axes[0].lines[1]                                           # u(x,T) exacta en la malla fina
+    np.testing.assert_array_equal(exact.get_ydata(), tests[64]["UT"][2, 0])
+    plt.close(fig)
+    fig2 = figures.plot_toy_superres(tests, preds, rel, tmp_path / "toy2.pdf")
+    assert not plt.fignum_exists(fig2.number)
+
+
+def test_toy_figure_is_deterministic(tmp_path: Path) -> None:
+    tests, preds, rel = _toy_inputs()
+    paths = [tmp_path / "a.pdf", tmp_path / "b.pdf"]
+    for p in paths:
+        figures.plot_toy_superres(tests, preds, rel, p)
+    assert paths[0].read_bytes() == paths[1].read_bytes()

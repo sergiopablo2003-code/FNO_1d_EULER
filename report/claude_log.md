@@ -1060,3 +1060,20 @@ verificaciones y errores detectados.
   - `dataset_overview.pdf` generado desde el notebook y desde `run_all.py --stage data` es **idéntico byte a byte** al anterior.
   - Test de mutación: se detectan incluir semillas de B en `mach0`, contar choques de todas las familias, generar de nuevo los perfiles de E1 y guardar sin metadatos deterministas. Sobrevive cambiar el orden de las claves de `machT`, que es una mutación equivalente (diccionario indexado por familia).
   - `pytest`: 291 passed.
+
+### [2026-12-09] - Fase 5.2: figura del FNO de juguete (apéndice A) desde `run_all.py`
+- **Prompt / Objetivo:** Que `run_all.py` regenere `fno_toy_superres.pdf`, que sólo generaba el notebook 02. Decisión 1 (a): entrenar una vez, guardar el resultado y dibujar desde lo guardado.
+- **Cambios producidos:**
+  - `src/training/experiments.py`: constantes `TOY_*`, `toy_diffusion_datasets` (los mismos datos que el notebook 02) y `run_toy_diffusion`, que entrena, evalúa en 128, 256 y 512 y guarda `model.pt`, `nx*/predictions.npz` y `metrics.json` en `results/toy_diffusion/`.
+  - `src/evaluation/figures.py`: `plot_toy_superres` (el dibujo del notebook, sin cambios) y `make_toy_figure`. `plot_toy_superres` y `plot_dataset_overview` aceptan `close=False` y devuelven la figura.
+  - `run_all.py`: etapa `--stage toy`, la primera de `all`; sólo reentrena con `--rerun` (unos 7 min).
+  - Notebooks 02 y 03: la celda de la figura llama a la función de `src/`. Se volvieron a ejecutar completos.
+  - `ROADMAP.md`: se anota la carpeta `results/toy_diffusion/`, que no está en la lista de `CLAUDE.md`.
+  - Tests (+5):
+    - `tests/test_experiments.py`: los datos del juguete son la solución exacta (cada modo se amortigua por `exp(-ν(2πk)²T)` con error < 1e-12, y la media se conserva) y coinciden en las tres mallas; `metrics.json`, medias, `superres_ratio` y predicciones son coherentes con un recálculo a mano; el `model.pt` recargado reproduce las predicciones bit a bit; dos ejecuciones con la misma semilla son idénticas.
+    - `tests/test_figures.py`: la figura muestra la muestra de error mediano; `close` funciona; la figura es determinista.
+- **Verificación / Errores detectados:**
+  - `run_all.py --stage toy` reproduce exactamente el notebook 02: error de 2,087 / 2,088 / 2,089·10⁻³ en 128 / 256 / 512 y cociente de superresolución 1,0006. `fno_toy_superres.pdf` sale **idéntico byte a byte** al anterior, porque el entrenamiento en CPU es reproducible bit a bit.
+  - **Defecto propio detectado al integrar:** las funciones de dibujo cierran la figura tras guardarla, así que al llamarlas desde los notebooks 02 y 03 la figura dejaba de mostrarse en línea. Se añadió `close=False`. Tras volver a ejecutar ambos notebooks, la figura se muestra y los PDF no cambian.
+  - Test de mutación con 7 fallos: semilla de test distinta por malla, incluir la malla de entrenamiento en el cociente, `min` en lugar de `max`, sin semilla de pesos, predicciones guardadas alteradas, muestra de error mínimo en lugar de la mediana, y no cerrar nunca la figura. **Los 7 se detectan.**
+  - `pytest`: 296 passed.

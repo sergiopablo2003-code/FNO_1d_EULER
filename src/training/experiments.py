@@ -577,3 +577,65 @@ def run_e7(out_dir: Path, tests: dict[int, dict[str, np.ndarray]], models: list[
         result["models"][spec["name"]] = entry
     (out_dir / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result
+
+
+# --- Apéndice A: FNO de juguete en la ecuación del calor -----------------------------
+
+TOY_NU, TOY_T = 0.01, 0.1
+TOY_NX_TRAIN, TOY_NX_TESTS = 128, (128, 256, 512)
+TOY_MODEL = FNO1dConfig(in_channels=1, out_channels=1, n_modes=16, hidden_channels=64, n_layers=4)
+TOY_TRAIN = TrainConfig(epochs=100, batch_size=32, lr=1e-3, weight_decay=1e-4, seed=0)
+
+
+def toy_diffusion_datasets(n_train: int = 1000, n_test: int = 200) -> tuple[dict, dict[int, dict]]:
+    """Datos del notebook 02: ``u(x,0) -> u(x,T)`` del calor periódico, con solución exacta.
+
+    Entrenamiento con la semilla 0 en ``TOY_NX_TRAIN`` nodos; test con la semilla 1
+    en cada malla de ``TOY_NX_TESTS`` (mismas funciones en las tres mallas).
+    """
+    from src.data.diffusion import make_diffusion_dataset   # import local: sólo lo usa el juguete
+
+    train = make_diffusion_dataset(seed=0, n_samples=n_train, nx=TOY_NX_TRAIN, nu=TOY_NU, t=TOY_T)
+    tests = {nx: make_diffusion_dataset(seed=1, n_samples=n_test, nx=nx, nu=TOY_NU, t=TOY_T)
+             for nx in TOY_NX_TESTS}
+    return train, tests
+
+
+def run_toy_diffusion(out_dir: Path, train: dict, tests: dict[int, dict],
+                      model_cfg: FNO1dConfig = TOY_MODEL, train_cfg: TrainConfig = TOY_TRAIN) -> dict:
+    """Entrena el FNO de juguete del apéndice A y lo evalúa en mallas más finas sin reentrenar.
+
+    Reproduce el entrenamiento del notebook 02 (misma semilla de pesos y de
+    datos). Guarda ``model.pt`` y ``nx{N}/predictions.npz`` (``U_pred``,
+    ``inference_times``) en ``out_dir``.
+
+    Returns:
+        Resumen serializable (también en ``out_dir/metrics.json``): configuración,
+        ``train_time_s``, ``loss`` y, por malla, ``rel_l2`` por muestra con su
+        media y desviación. ``superres_ratio`` es ``max(error fino) / error de
+        entrenamiento``; el criterio de la Fase 2 es ``<= 1.05``.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    torch.manual_seed(train_cfg.seed)
+    model = NormalizedFNO1d(model_cfg)
+    history = train_model(model, train["U0"], train["UT"], train_cfg)
+    torch.save(model.state_dict(), out_dir / "model.pt")
+    per_nx = {}
+    for nx, d in tests.items():
+        ev = evaluate_model(model, d["U0"], d["UT"], device=train_cfg.device)
+        (out_dir / f"nx{nx}").mkdir(exist_ok=True)
+        np.savez_compressed(out_dir / f"nx{nx}" / "predictions.npz", U_pred=ev["U_pred"],
+                            inference_times=ev["inference_times"])
+        per_nx[f"nx{nx}"] = {"rel_l2": [float(v) for v in ev["rel_l2"]], "rel_l2_mean": ev["rel_l2_mean"],
+                             "rel_l2_std": ev["rel_l2_std"]}
+    nx_train = int(np.asarray(train["U0"]).shape[-1])
+    fine = [v["rel_l2_mean"] for k, v in per_nx.items() if k != f"nx{nx_train}"]
+    result = {
+        "model_config": asdict(model_cfg), "train_config": asdict(train_cfg),
+        "nu": TOY_NU, "T": TOY_T, "nx_train": nx_train,
+        "train_time_s": float(history["train_time_s"]),
+        "loss": [float(v) for v in history["loss"]], "nx": per_nx,
+        "superres_ratio": (max(fine) / per_nx[f"nx{nx_train}"]["rel_l2_mean"]) if fine else None,
+    }
+    (out_dir / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    return result
