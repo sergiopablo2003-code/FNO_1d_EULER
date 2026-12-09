@@ -775,3 +775,40 @@ verificaciones y errores detectados.
     - coste: 198 723 / 329 795 / 591 939 parámetros, 881 / 1184 / 1380 s de entrenamiento y 6.5 / 11.8 / 18.0 ms de inferencia por muestra.
   - Interpretación: en el FNO, `k_c` sólo trunca la parte espectral de cada capa. El camino local (`W`) y las no linealidades generan frecuencias por encima de `k_c`, así que la resolución de salida no queda limitada a `k_c`. Esto explica que `k_c = 8` ya resuelva los choques igual de bien.
   - En la familia A, la sobreoscilación de `rho` tiene mediana 0.24 y p95 de hasta 1.8. Valores mayores que 1 aparecen cuando el salto local de la verdad es pequeño (choques débiles) y el error de la predicción es grande, por ejemplo una discontinuidad de contacto desplazada dentro de la ventana. Por eso conviene reportar la mediana.
+
+### [2026-12-09] - Fase 4.4: E4 (superresolución sin reentrenar)
+- **Prompt / Objetivo:** Evaluar en `test_512` y `test_1024` los modelos entrenados en 256, sin reentrenar. Decisión del usuario: opción (a), evaluar los tres modelos de E3 (`k_c` = 8, 16, 32).
+- **Cambios producidos:**
+  - `src/training/experiments.py`:
+    - `load_trained_model`: configuración más `model.pt`, en modo de evaluación;
+    - `upsample_repeat`: repite cada celda en la malla fina, conservando las medias;
+    - `run_e4`: comprueba que las semillas están alineadas y que las mallas son múltiplos; evalúa cada modelo en cada malla y guarda `<run>/nx<Nx>/predictions.npz`; calcula las métricas físicas y las de Gibbs; añade dos referencias:
+      - **solver repetido:** la verdad en 256 repetida, que es el suelo debido a que la verdad cambia al refinar;
+      - **FNO repetido:** la predicción en 256 repetida, frente a la que se mide si la evaluación directa aporta algo.
+  - `run_all.py`: etapa `--stage e4`, que localiza el modelo de `k_c = 16` en `E2/n1000` mediante `reused_from`.
+  - `tests/test_experiments.py` (+6):
+    - `upsample_repeat`: conserva los totales y la media por bloques lo invierte;
+    - suelo 0 si la verdad fina es la gruesa repetida, y valor a mano con una oscilación de rejilla añadida;
+    - el checkpoint recargado reproduce las predicciones bit a bit;
+    - salidas de `run_e4` y coincidencia con la evaluación original en la malla de entrenamiento;
+    - `fno_repeat` frente a un valor calculado a mano;
+    - rechazo de semillas no alineadas, mallas no múltiplos o malla de entrenamiento ausente;
+    - un operador de salida constante (pesos a 0) predice lo mismo en 32, 64 y 128 celdas.
+  - `results/E4_superresolution/metrics.json` (versionado).
+- **Verificación / Errores detectados:**
+  - Dos ajustes en los tests, ninguno en el código:
+    - comparar los totales de la malla repetida con igualdad exacta falla por un redondeo de 1e-17 en la media; se pasó a tolerancia 1e-14;
+    - la comparación del JSON releído fallaba porque las funciones suaves de prueba no tienen choques: la sobreoscilación es `NaN` y `NaN != NaN`. Se compara el JSON serializado.
+  - Test de mutación con 6 fallos: `tile` en lugar de `repeat`, semillas sin comprobar, suelo con `U0`, sin cargar pesos y sin modo de evaluación, detectados. **Sobrevivió** calcular `fno_repeat` con la predicción fina directa: en el operador constante ambas coinciden. Se añadió la comprobación con un valor a mano en el modelo entrenado y ahora se detecta.
+  - `pytest`: 268 passed. E4 completo en unos 2 min (sólo inferencia).
+  - **Resultados de E4** (200 muestras; L2 relativo medio en 256 / 512 / 1024):
+    - suelo del solver repetido: — / 0.026 / 0.038 (familia A: 0.039 / 0.057; familia B: 0.013 / 0.019);
+    - `k_c = 8`: 0.1108 / 0.1178 / 0.1228 (FNO repetido: 0.1186 / 0.1237);
+    - `k_c = 16`: 0.1105 / 0.1180 / 0.1231 (FNO repetido: 0.1186 / 0.1238);
+    - `k_c = 32`: 0.1118 / 0.1191 / 0.1241 (FNO repetido: 0.1198 / 0.1249).
+  - Conclusiones:
+    - **El FNO generaliza a mallas más finas sin reentrenar:** de 256 a 1024 el error crece un 11 % (0.111 → 0.123), del orden del suelo debido a que la propia verdad cambia al refinar;
+    - **la evaluación directa es mejor que repetir la predicción gruesa en los 3 modelos, en las 2 mallas y en las 2 familias, pero por poco:** un 0.5 % relativo global y un 3 % en la familia B (0.0394 frente a 0.0407 con `k_c = 16` en 1024). El FNO en la malla fina se comporta como una interpolación suave de su predicción gruesa; no añade estructura de escala fina que no haya aprendido;
+    - un `k_c` más alto no mejora la superresolución;
+    - la fracción física (93–94.5 %) y `ε_cons` no cambian con la malla. La sobreoscilación mediana de `p` baja ligeramente (0.080 → 0.074 con `k_c = 16`), igual que en la referencia repetida;
+    - inferencia por muestra en CPU: 7.2 / 10.7 / 15.7 ms con `k_c = 16`, frente a 0.08 / 0.20 / 0.55 s del solver (dato para E7).
